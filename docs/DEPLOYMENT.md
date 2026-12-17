@@ -1,0 +1,134 @@
+# Bolek HRIS — Production Deployment & Integration Guide
+
+This guide covers provisioning **GitHub OAuth & Actions**, **Cloudflare Zero Trust Access, Turnstile, Workers & Pages**, **SMTP / AWS SES v2**, **SQLite Persistent Storage**, **WebAuthn Passkeys**, and deploying **Bolek HRIS** via Node.js, Docker, or Cloudflare Edge.
+
+> **Bindings & Secrets Reference**: For the complete per-variable matrix covering GitHub OAuth callbacks, GitHub Actions secrets/scopes, Cloudflare Worker `ORIGIN_URL` bindings, optional Cloudflare D1/KV/R2 bindings, and Express origin secrets, see [`docs/BINDINGS_AND_SECRETS.md`](./BINDINGS_AND_SECRETS.md).
+
+---
+
+## 1. Persistent Database & Session Secret
+
+1. **SQLite WAL Persistence**:
+   Bolek HRIS stores all records in `DATABASE_PATH` (default `.data/bolek-hris.sqlite`). In containerized deployments (`Dockerfile`), mount persistent volume storage at `/app/.data`.
+2. **Session Signing Secret**:
+   Generate a strong cryptographic secret (`>= 32` chars) so `bolek_session` cookies remain valid across restarts:
+   ```env
+   SESSION_SECRET=<openssl rand -base64 48>
+   ```
+3. **Canonical Origin (`APP_URL`)**:
+   Set `APP_URL` to your exact public HTTPS URL (no trailing slash) so GitHub OAuth `redirect_uri`, Cloudflare OIDC `redirect_uri`, and WebAuthn Passkey `rpID`/`origin` match automatically:
+   ```env
+   APP_URL=https://hr.yourdomain.com
+   ```
+
+---
+
+## 2. GitHub OAuth 2.0 & Actions CI/CD Bindings
+
+### 2.1 GitHub OAuth App (User Sign-In)
+1. Open **GitHub Settings -> Developer settings -> OAuth Apps -> New OAuth App**.
+2. Register your Authorization callback URLs:
+   - **Production Callback URL**: `https://hr.yourdomain.com/auth/callback`
+   - **Shared Preview Callback URL**: `https://ais-pre-fjedhpqjn7a3t5vagwhatu-374514343546.asia-southeast1.run.app/auth/callback`
+   - **Development Callback URL**: `https://ais-dev-fjedhpqjn7a3t5vagwhatu-374514343546.asia-southeast1.run.app/auth/callback`
+3. Set on the Node 22 Express origin (never in client code):
+   ```env
+   GITHUB_CLIENT_ID=...
+   GITHUB_CLIENT_SECRET=...
+   ```
+
+### 2.2 GitHub Actions Repository Secrets (CI & Cloudflare Deploy)
+- `.github/workflows/ci.yml`: Automatically runs `npm run lint`, `npm run build`, and `node --check` on every `push`/`pull_request` to `main`/`master` (requires zero secrets).
+- `.github/workflows/deploy-cloudflare.yml`: Manual `workflow_dispatch` workflow to deploy `cloudflare/worker.ts` and/or `dist/` to Cloudflare Pages. Configure under **GitHub Repository -> Settings -> Secrets and variables -> Actions**:
+  - `CLOUDFLARE_API_TOKEN` *(Secret — `Workers Scripts:Edit`, `Cloudflare Pages:Edit`, optional `Workers Routes:Edit`)*
+  - `CLOUDFLARE_ACCOUNT_ID` *(Secret — 32-char Cloudflare Account ID)*
+  - `CLOUDFLARE_ORIGIN_URL` *(Secret — Express origin base URL written to the Worker's `ORIGIN_URL` secret)*
+  - `CLOUDFLARE_PAGES_PROJECT` *(Optional Variable — defaults to `bolek-hris`)*
+
+---
+
+## 3. Cloudflare Zero Trust Access, OIDC SSO, Worker & Turnstile
+
+### Option A: Cloudflare Turnstile (Anti-Bot Protection)
+Protects `/api/auth/cloudflare` and `/api/auth/email/request-code` on `/login`:
+```env
+CLOUDFLARE_TURNSTILE_SITE_KEY=0x4AAAAAAA...
+CLOUDFLARE_TURNSTILE_SECRET_KEY=0x4AAAAAAA...
+```
+Add your development, preview, and production hostnames to the Turnstile widget hostname list in the Cloudflare Dashboard.
+
+### Option B: Cloudflare Zero Trust Access (Edge JWT / `CF_Authorization` Cookie)
+When requests pass through Cloudflare Access or `cloudflare/worker.ts`, `server/auth.ts` verifies the `Cf-Access-Jwt-Assertion` header or `CF_Authorization` cookie against `https://<team>.cloudflareaccess.com/cdn-cgi/access/certs` (RS256 JWKS with `iss`, `aud`, `exp`, and `nbf` validation) and automatically hydrates `GET /api/auth/session` or `POST /api/auth/cloudflare`:
+```env
+CLOUDFLARE_ACCESS_TEAM_DOMAIN=acme.cloudflareaccess.com
+CLOUDFLARE_ACCESS_AUD=<application-audience-tag>
+```
+**Access Policy Bypass Rules** (recommended if protecting the entire hostname):
+- Bypass `GET /api/health` for uptime probes.
+- Bypass `/`, `/landing`, `POST /api/public/inquiry`, `/robots.txt`, `/sitemap.xml`, `/llms.txt`, `/llms-full.txt`, and `/assets/*` if public visitors access the marketing landing page without an Access login.
+
+### Option C: Cloudflare Access SaaS OIDC (Authorization Code + PKCE SSO)
+1. In **Cloudflare Zero Trust -> Access -> Applications -> Add an application -> SaaS (OIDC)**, register your Redirect URLs:
+   - **Production Callback URL**: `https://hr.yourdomain.com/auth/cloudflare/callback`
+   - **Shared Preview Callback URL**: `https://ais-pre-fjedhpqjn7a3t5vagwhatu-374514343546.asia-southeast1.run.app/auth/cloudflare/callback`
+   - **Development Callback URL**: `https://ais-dev-fjedhpqjn7a3t5vagwhatu-374514343546.asia-southeast1.run.app/auth/cloudflare/callback`
+2. Set the OIDC credentials on the origin server (or `CLOUDFLARE_SSO_*` endpoint overrides):
+   ```env
+   CLOUDFLARE_ACCESS_TEAM_DOMAIN=acme.cloudflareaccess.com
+   CLOUDFLARE_ACCESS_CLIENT_ID=<oidc-client-id>
+   CLOUDFLARE_ACCESS_CLIENT_SECRET=<oidc-client-secret>
+   ```
+
+---
+
+## 4. Transactional Email Gateway (SMTP & AWS SES v2)
+
+`server/mailer.ts` requires a live mail transport in production (no mock or preview fallback):
+
+### Priority 1: SMTP Relay (`nodemailer`) — Including AWS SES SMTP
+```env
+SMTP_HOST=email-smtp.us-east-1.amazonaws.com
+SMTP_PORT=587
+SMTP_SECURE=false
+SMTP_USER=...
+SMTP_PASS=...
+EMAIL_FROM="Bolek HRIS <no-reply@bolekhris.io>"
+```
+
+### Priority 2: AWS SES v2 API (`@aws-sdk/client-sesv2`)
+```env
+AWS_SES_REGION=us-east-1
+AWS_ACCESS_KEY_ID=AKIA...
+AWS_SECRET_ACCESS_KEY=...
+EMAIL_FROM="Bolek HRIS <no-reply@bolekhris.io>"
+```
+
+---
+
+## 5. Production Deployment Targets
+
+### Node.js 22 Direct Start
+```bash
+npm ci
+npm run lint
+npm run build
+NODE_ENV=production PORT=3000 npm start
+```
+
+### Docker Container (with persistent SQLite volume)
+```bash
+docker build -t bolek-hris .
+docker run -d -p 3000:3000 -v bolek_data:/app/.data --env-file .env bolek-hris
+```
+Verify container health at `GET /api/health`.
+
+### Cloudflare Worker Edge Gateway (`wrangler.toml` + `cloudflare/worker.ts`)
+```bash
+npm run build
+npx wrangler secret put ORIGIN_URL
+npx wrangler deploy
+```
+`cloudflare/worker.ts` enforces HTTPS, terminates TLS at the Cloudflare edge (use **SSL/TLS: Full (strict)**), forwards `Cf-Access-Jwt-Assertion`, `CF_Authorization`, `x-forwarded-host`, and `x-forwarded-proto`, and attaches HTTP security headers while keeping `HttpOnly` session cookies and WebAuthn origins same-origin.
+
+### Cloudflare Pages (`dist/`)
+Configure Cloudflare Pages with build command `npm run build`, output directory `dist`, `NODE_VERSION = 22`, and route `/api/*` and `/auth/*` through `cloudflare/worker.ts` to your `ORIGIN_URL`.

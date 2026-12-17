@@ -1,0 +1,26 @@
+# Bolek HRIS
+
+> Bolek HRIS is a production-ready Human Resource Information System backed by persistent Node 22 SQLite (WAL) storage, strict session enforcement, WebGL liquid-glass navigation, synthesized Web Audio feedback, WebAuthn Passkeys, GitHub & Cloudflare authentication, and Waterline-themed SMTP / AWS SES transactional emails.
+
+## Key Routes
+
+- [Landing Overview](https://ais-pre-fjedhpqjn7a3t5vagwhatu-374514343546.asia-southeast1.run.app/landing): Light slate-gray marketing landing page with frameless `PeopleCrewHero` HR crew illustration, 5-tab interactive module preview, 01–06 capability grid, walkthrough request form (`POST /api/public/inquiry`), and SPA-bound `DoodleCrewFooter`.
+- [Sign In](https://ais-pre-fjedhpqjn7a3t5vagwhatu-374514343546.asia-southeast1.run.app/login): First-owner Passkey bootstrap, Passkey sign-in, GitHub OAuth popup, Cloudflare Zero Trust / OIDC / Turnstile SSO, and 6-digit Email OTP.
+- [Dashboard](https://ais-pre-fjedhpqjn7a3t5vagwhatu-374514343546.asia-southeast1.run.app/): Public marketing landing when signed out; live SQLite-computed KPIs, attendance snapshots, department distribution, pending approvals, and hire anniversaries when signed in.
+- [Employees](https://ais-pre-fjedhpqjn7a3t5vagwhatu-374514343546.asia-southeast1.run.app/employees): Workforce directory with multi-select checkboxes, floating bulk status/delete action bar, CSV bulk import/export, department filtering, add-employee onboarding, and employee detail/status modal.
+- [Leave](https://ais-pre-fjedhpqjn7a3t5vagwhatu-374514343546.asia-southeast1.run.app/leave): Live Annual/Sick/Casual balances, leave submission, status filters, and synchronized approval workflow.
+- [Payroll](https://ais-pre-fjedhpqjn7a3t5vagwhatu-374514343546.asia-southeast1.run.app/payroll): Salary-computed payroll execution, monthly disbursement chart, and payslip export.
+- [Travel](https://ais-pre-fjedhpqjn7a3t5vagwhatu-374514343546.asia-southeast1.run.app/travel): Corporate trip submission, cost & route breakdown, and approval workflow.
+- [Profile](https://ais-pre-fjedhpqjn7a3t5vagwhatu-374514343546.asia-southeast1.run.app/profile): Server-persisted workspace preferences, Passkey registration/removal, email delivery test, and recent audit activity log.
+
+## Tech Stack
+
+- **Frontend**: React 19, TypeScript, Vite 8, Tailwind CSS v4, React Router v7, Motion, Recharts, SimpleWebAuthn Browser, WebGL2/GLSL, Web Audio API
+- **Backend**: Node.js 22, Express 4, SQLite (`node:sqlite` WAL), SimpleWebAuthn Server, HMAC-SHA256 `HttpOnly` Sessions, Nodemailer SMTP, AWS SES v2 SDK
+- **Auth & Edge**: WebAuthn Passkeys, GitHub OAuth 2.0 + Actions, Cloudflare Worker Gateway (`ORIGIN_URL`), Zero Trust Access (RS256 JWKS + SaaS OIDC PKCE) & Turnstile
+
+## Optional Context
+
+- [Full Technical Reference](/llms-full.txt): Complete API contract, SQLite schema, component map, passkey endpoints, WebGL shader physics, and GitHub/Cloudflare bindings & deployment instructions.
+- [Robots Policy](/robots.txt): Crawler and API exclusion directives.
+- [Sitemap](/sitemap.xml): Canonical SPA route map.

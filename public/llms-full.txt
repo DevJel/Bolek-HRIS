@@ -1,0 +1,84 @@
+# Bolek HRIS — Full Technical Reference (llms-full.txt)
+
+## Overview
+
+**Bolek HRIS** is a production Human Resource Information System powered by Node.js 22 + Express 4 + SQLite (`node:sqlite` WAL) on the backend and React 19 + TypeScript + Tailwind CSS v4 + WebGL2 + Web Audio on the frontend. All workspace routes and `/api/hr/*` endpoints are strictly protected behind `requireAuth` (`bolek_session` HMAC-SHA256 `HttpOnly` cookies). Zero mock data or client-side sample resets exist.
+
+---
+
+## Frontend Architecture
+
+### Entry & Routing
+- `src/main.tsx`: Mounts React 19 root wrapped in `ErrorBoundary` and `BrowserRouter`.
+- `src/App.tsx`: Enforces authenticated session hydration (`GET /api/auth/session`) and loads authoritative SQLite state (`GET /api/hr/bootstrap`), synchronized approval updates, explicit `ConfirmModal` dialogs, CSV import/export, directory bulk checkboxes + floating action bar, and React Router routes:
+  - `/` & `/landing` (signed out) — Public marketing landing page (`src/pages/LandingPage.tsx`) with frameless `PeopleCrewHero`, 5-tab preview, capability grid, walkthrough request form, and `DoodleCrewFooter`
+  - `/login` — Authentication & first-owner Passkey setup (`src/pages/LoginPage.tsx`)
+  - `/` & `/dashboard` (signed in) — Live KPIs, attendance snapshots, department shares, approvals, anniversaries
+  - `/employees` — Directory, multi-select checkboxes + floating bulk status/delete bar, CSV import/export, add form, status toggle & deletion
+  - `/leave` — Leave balances & submission/review
+  - `/payroll` — Employee salary payroll calculation, monthly trends & payslip download
+  - `/travel` — Travel request submission & review
+  - `/profile` — Synced preferences, Passkey registration/removal, email test, audit logs & sign out
+
+### UI & Effects Modules
+- `src/components/ui/people-crew-hero.tsx`: Frameless interactive **PEOPLE** HR crew hero with 6 interactive SVG characters, pointer-tracking pupils, speech bubbles, and 8 drifting HR doodles.
+- `src/components/ui/doodle-crew-footer.tsx`: Interactive **BOLEK** sketchbook footer with SPA-bound links (`onLinkClick`).
+- `src/components/NimbusNav.tsx`: WebGL-backed liquid-glass navigation bar with spring-interpolated indicator capsule, custom GLSL fragment shader, and unified SVG nav icons.
+- `src/components/Icons.tsx`: Unified `24x24` `strokeWidth={1.75/1.8}` geometric SVG system (`NavIcons` + `UiIcon`).
+- `src/components/ConfirmModal.tsx`: Spring-animated action confirmation modal with monochrome animated GIF emblem (`bolek-confirm.gif` / `bolek-passkey.gif`) and loading state.
+- `src/components/ErrorBoundary.tsx`: Runtime error recovery boundary.
+- `src/components/GlassModal.tsx`: Spring-animated accessible dialog with Escape handling.
+- `src/components/UiPrimitives.tsx`: `GlassCard`, `Avatar`, `StatusBadge`, and `RowPair`.
+- `public/assets/gifs/` & `src/assets/images/`: Monochrome animated GIF89a assets (`bolek-orb.gif`, `bolek-mail.gif`, `bolek-passkey.gif`, `bolek-confirm.gif`) and light gray squircle brand emblem (`bolek_hris_logo_gray_1795152689064.jpg`).
+- `src/utils/sound.ts`: Procedural Web Audio API sound synthesizer.
+
+---
+
+## Backend API Endpoints (`server.ts`, `server/auth.ts`, `server/passkeys.ts`, `server/hr.ts`, `server/mailer.ts`)
+
+| Method | Path | Auth | Description |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/health` | Public | Returns `{ status: "ok", service: "bolek-hris" }` |
+| `POST` | `/api/public/inquiry` | Public | Persists walkthrough inquiry in SQLite, creates notification, and dispatches confirmation email |
+| `GET` | `/api/auth/providers` | Public | Returns `{ initialized, githubEnabled, ssoEnabled, ssoRedirectUrlAvailable, emailOtpEnabled, turnstileSiteKey }` |
+| `GET` | `/api/auth/session` | Public | Verifies `bolek_session` cookie (or hydrates edge Cloudflare Access JWT) and returns `{ user, initialized }` |
+| `POST` | `/api/auth/logout` | Public | Logs audit event and clears `bolek_session` cookie |
+| `GET` | `/api/auth/github/url` | Public | Generates SQLite-persisted CSRF `state` and returns GitHub authorize URL |
+| `GET` | `/auth/callback` | Public | Exchanges GitHub code for token, issues session, dispatches login confirmation email |
+| `GET` | `/api/auth/cloudflare/url` | Public | Generates SQLite-persisted PKCE (`S256`) + CSRF `state` OIDC authorize URL |
+| `GET` | `/auth/cloudflare/callback` | Public | Exchanges OIDC code, verifies JWKS `id_token`, issues session, dispatches login email |
+| `POST` | `/api/auth/cloudflare` | Public | Verifies `Cf-Access-Jwt-Assertion` / `CF_Authorization` (JWKS) or Turnstile token, issues session |
+| `POST` | `/api/auth/email/request-code` | Public | Generates 6-digit HMAC OTP in SQLite and dispatches via live SMTP / AWS SES (`503` if unconfigured) |
+| `POST` | `/api/auth/email/verify-code` | Public | Constant-time OTP verification (max 5 tries), issues session, dispatches confirmation email |
+| `GET` | `/api/auth/passkey/list` | Required | Lists registered passkeys for the signed-in user |
+| `POST` | `/api/auth/passkey/register/options` | Required* | Generates WebAuthn registration options (*allowed unauthenticated only during initial empty-workspace setup) |
+| `POST` | `/api/auth/passkey/register/verify` | Required* | Verifies & saves passkey in SQLite, issues session, sends confirmation email |
+| `POST` | `/api/auth/passkey/login/options` | Public | Generates WebAuthn authentication options |
+| `POST` | `/api/auth/passkey/login/verify` | Public | Verifies passkey assertion, updates counter, issues session, dispatches login email |
+| `DELETE` | `/api/auth/passkey/:id` | Required | Deletes user-owned passkey from SQLite and dispatches security email |
+| `GET` | `/api/hr/bootstrap` | Required | Returns all HR entities, computed KPIs, chart series, preferences, notifications & audit logs |
+| `POST` | `/api/hr/employees` | Required | Creates employee in SQLite and sends welcome email if alerts enabled |
+| `POST` | `/api/hr/employees/import` | Required | Bulk imports employee CSV/JSON rows inside an ACID SQLite transaction |
+| `PATCH` | `/api/hr/employees/:id` | Required | Updates employee status/role/dept/location/salary |
+| `DELETE` | `/api/hr/employees/:id` | Required | Removes employee from SQLite |
+| `POST` | `/api/hr/employees/bulk-status` | Required | Atomically updates status (`Active` / `On Leave` / `Remote`) for selected employee IDs |
+| `POST` | `/api/hr/employees/bulk-delete` | Required | Atomically deletes selected employee IDs inside an ACID SQLite transaction |
+| `POST` | `/api/hr/leaves` | Required | Creates leave request + linked approval atomically |
+| `POST` | `/api/hr/travel` | Required | Creates travel request + linked approval atomically |
+| `POST` | `/api/hr/approvals/:id/decision` | Required | Approves/rejects across approvals, leave_requests, and travel_requests atomically |
+| `POST` | `/api/hr/payroll/run` | Required | Calculates gross/tax/net payslips from real employee salaries and records Paid entries |
+| `POST` | `/api/hr/attendance/record` | Required | Snapshots current active headcount attendance rate into `attendance_logs` |
+| `POST` | `/api/hr/notifications/read-all` | Required | Marks all notifications read |
+| `POST` | `/api/hr/notifications/:id/read` | Required | Marks a specific notification read |
+| `PUT` | `/api/hr/preferences` | Required | Saves user workspace preferences (`tone`, `compact`, `sound`, `emailAlerts`) in SQLite |
+| `GET` | `/api/notifications/status` | Required | Returns `{ enabled: boolean }` |
+| `POST` | `/api/notifications/email` | Required | Dispatches Waterline HTML email via SMTP / AWS SES v2 (`503` if unconfigured) |
+
+---
+
+## GitHub & Cloudflare Bindings Summary
+
+- **GitHub OAuth**: `GITHUB_CLIENT_ID` + `GITHUB_CLIENT_SECRET`, callback `<APP_URL>/auth/callback`
+- **GitHub Actions**: `.github/workflows/ci.yml` + `.github/workflows/deploy-cloudflare.yml` (`CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_ORIGIN_URL`)
+- **Cloudflare Worker (`wrangler.toml` + `cloudflare/worker.ts`)**: `ORIGIN_URL` Worker secret binding forwarding `Cf-Access-Jwt-Assertion`, `CF_Authorization`, `x-forwarded-host`, `x-forwarded-proto`
+- **Cloudflare Zero Trust & Turnstile**: `CLOUDFLARE_ACCESS_TEAM_DOMAIN`, `CLOUDFLARE_ACCESS_AUD`, `CLOUDFLARE_ACCESS_CLIENT_ID`, `CLOUDFLARE_ACCESS_CLIENT_SECRET` (OIDC callback `<APP_URL>/auth/cloudflare/callback`), `CLOUDFLARE_TURNSTILE_SITE_KEY`, `CLOUDFLARE_TURNSTILE_SECRET_KEY`

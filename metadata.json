@@ -1,0 +1,6 @@
+{
+  "name": "Nimbus HR",
+  "description": "Nimbus HR people operations dashboard with liquid glass navigation, interactive charts, and tactile Web Audio feedback.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

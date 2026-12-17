@@ -1,0 +1,48 @@
+# Bolek HRIS — Robots & Crawler Directives
+# Login and documentation routes are indexable.
+# Private HR APIs, auth endpoints, and callbacks are disallowed.
+
+User-agent: *
+Allow: /
+Allow: /landing
+Allow: /login
+Disallow: /api/
+Disallow: /auth/
+Disallow: /assets/aistudio/
+
+# AI Research & LLM Crawlers (see /llms.txt and /llms-full.txt)
+User-agent: GPTBot
+Allow: /
+Allow: /landing
+Allow: /login
+Allow: /llms.txt
+Allow: /llms-full.txt
+Disallow: /api/
+Disallow: /auth/
+
+User-agent: ClaudeBot
+Allow: /
+Allow: /landing
+Allow: /login
+Allow: /llms.txt
+Allow: /llms-full.txt
+Disallow: /api/
+Disallow: /auth/
+
+User-agent: Google-Extended
+Allow: /
+Allow: /landing
+Allow: /login
+Disallow: /api/
+Disallow: /auth/
+
+User-agent: PerplexityBot
+Allow: /
+Allow: /landing
+Allow: /login
+Allow: /llms.txt
+Allow: /llms-full.txt
+Disallow: /api/
+Disallow: /auth/
+
+Sitemap: https://ais-pre-fjedhpqjn7a3t5vagwhatu-374514343546.asia-southeast1.run.app/sitemap.xml
