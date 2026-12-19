@@ -29,8 +29,8 @@ This guide covers provisioning **GitHub OAuth & Actions**, **Cloudflare Zero Tru
 1. Open **GitHub Settings -> Developer settings -> OAuth Apps -> New OAuth App**.
 2. Register your Authorization callback URLs:
    - **Production Callback URL**: `https://hr.yourdomain.com/auth/callback`
-   - **Shared Preview Callback URL**: `https://ais-pre-fjedhpqjn7a3t5vagwhatu-374514343546.asia-southeast1.run.app/auth/callback`
-   - **Development Callback URL**: `https://ais-dev-fjedhpqjn7a3t5vagwhatu-374514343546.asia-southeast1.run.app/auth/callback`
+   - **Shared Preview Callback URL**: `https://bolek-hris.pages.dev/auth/callback`
+   - **Development Callback URL**: `https://bolek-hris.pages.dev/auth/callback`
 3. Set on the Node 22 Express origin (never in client code):
    ```env
    GITHUB_CLIENT_ID=...
@@ -70,8 +70,8 @@ CLOUDFLARE_ACCESS_AUD=<application-audience-tag>
 ### Option C: Cloudflare Access SaaS OIDC (Authorization Code + PKCE SSO)
 1. In **Cloudflare Zero Trust -> Access -> Applications -> Add an application -> SaaS (OIDC)**, register your Redirect URLs:
    - **Production Callback URL**: `https://hr.yourdomain.com/auth/cloudflare/callback`
-   - **Shared Preview Callback URL**: `https://ais-pre-fjedhpqjn7a3t5vagwhatu-374514343546.asia-southeast1.run.app/auth/cloudflare/callback`
-   - **Development Callback URL**: `https://ais-dev-fjedhpqjn7a3t5vagwhatu-374514343546.asia-southeast1.run.app/auth/cloudflare/callback`
+   - **Shared Preview Callback URL**: `https://bolek-hris.pages.dev/auth/cloudflare/callback`
+   - **Development Callback URL**: `https://bolek-hris.pages.dev/auth/cloudflare/callback`
 2. Set the OIDC credentials on the origin server (or `CLOUDFLARE_SSO_*` endpoint overrides):
    ```env
    CLOUDFLARE_ACCESS_TEAM_DOMAIN=acme.cloudflareaccess.com
