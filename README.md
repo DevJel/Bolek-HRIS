@@ -28,6 +28,13 @@
 
 ---
 
+## Production Readiness
+
+The Cloudflare Pages frontend is deployed at [bolek-hris.pages.dev](https://bolek-hris.pages.dev) and connected to this repository's `main` branch. The production Pages build and the corresponding GitHub CI run have passed.
+
+**The application backend is not yet verified as production-ready.** The Pages API health endpoint currently returns HTTP 500 because the required Node.js origin proxy configuration is not present in the deployed Pages configuration. The Workers AI `AI` binding is also not present in the inspected production Worker settings. See [Production Readiness](./docs/PRODUCTION_READINESS.md) for verified evidence and the exact remaining setup requirements. Do not treat the successful static Pages deployment as proof that authentication, HR persistence, email, or passkeys are live.
+
+---
 ## Overview
 
 **Bolek HRIS** is a production-hardened Human Resource Information System backed by persistent **SQLite (`node:sqlite` WAL)** storage, strict **`HttpOnly` session enforcement**, sliding-window rate limiting, HTTP security headers, and real-time analytics computed strictly from database records.
