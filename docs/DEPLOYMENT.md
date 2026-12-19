@@ -1,8 +1,8 @@
 # Bolek HRIS — Production Deployment & Integration Guide
 
-This guide covers provisioning **GitHub OAuth & Actions**, **Cloudflare Zero Trust Access, Turnstile, Workers & Pages**, **SMTP / AWS SES v2**, **SQLite Persistent Storage**, **WebAuthn Passkeys**, and deploying **Bolek HRIS** via Node.js, Docker, or Cloudflare Edge.
+This guide covers provisioning **GitHub OAuth & Actions**, **Cloudflare Zero Trust Access, Turnstile & Pages**, **SMTP / AWS SES v2**, **SQLite Persistent Storage**, **WebAuthn Passkeys**, and deploying **Bolek HRIS** via Node.js, Docker, or Cloudflare Pages.
 
-> **Bindings & Secrets Reference**: For the complete per-variable matrix covering GitHub OAuth callbacks, GitHub Actions secrets/scopes, Cloudflare Worker `ORIGIN_URL` bindings, optional Cloudflare D1/KV/R2 bindings, and Express origin secrets, see [`docs/BINDINGS_AND_SECRETS.md`](./BINDINGS_AND_SECRETS.md).
+> **Bindings & Secrets Reference**: For the complete per-variable matrix covering GitHub OAuth callbacks, GitHub Actions secrets/scopes, the Cloudflare Pages Function `ORIGIN_URL` binding, optional Cloudflare D1/KV/R2 bindings, and Express origin secrets, see [`docs/BINDINGS_AND_SECRETS.md`](./BINDINGS_AND_SECRETS.md).
 
 ---
 
@@ -38,22 +38,22 @@ This guide covers provisioning **GitHub OAuth & Actions**, **Cloudflare Zero Tru
    ```
 
 ### 2.2 GitHub Actions Repository Secrets (CI & Cloudflare Deploy)
-- `.github/workflows/ci.yml`: Automatically runs `npm run lint`, `npm run build`, and `node --check` on every `push`/`pull_request` to `main`/`master` (requires zero secrets).
-- `.github/workflows/deploy-cloudflare.yml`: Manual `workflow_dispatch` workflow to deploy `cloudflare/worker.ts` and/or `dist/` to Cloudflare Pages. Configure under **GitHub Repository -> Settings -> Secrets and variables -> Actions**:
-  - `CLOUDFLARE_API_TOKEN` *(Secret — `Workers Scripts:Edit`, `Cloudflare Pages:Edit`, optional `Workers Routes:Edit`)*
+- `.github/workflows/ci.yml`: Automatically runs typecheck, production build, and `node --check` on every `push`/`pull_request` to `main`/`master` using the checked-in `bun.lock`.
+- `.github/workflows/deploy-cloudflare.yml`: Manual `workflow_dispatch` workflow builds the SPA, syncs the Node origin URL to the Pages Function secret, and deploys Pages. Configure under **GitHub Repository -> Settings -> Secrets and variables -> Actions**:
+  - `CLOUDFLARE_API_TOKEN` *(Secret — `Cloudflare Pages:Edit`)*
   - `CLOUDFLARE_ACCOUNT_ID` *(Secret — 32-char Cloudflare Account ID)*
-  - `CLOUDFLARE_ORIGIN_URL` *(Secret — Express origin base URL written to the Worker's `ORIGIN_URL` secret)*
-  - `CLOUDFLARE_PAGES_PROJECT` *(Optional Variable — defaults to `bolek-hris`)*
+  - `CLOUDFLARE_ORIGIN_URL` *(Required Secret — public HTTPS URL of the Node 22 Express origin; synchronized to the Worker's encrypted `ORIGIN_URL` secret)*
 
 ---
 
 ## 3. Cloudflare Zero Trust Access, OIDC SSO, Worker & Turnstile
 
 ### Option A: Cloudflare Turnstile (Anti-Bot Protection)
-Protects `/api/auth/cloudflare` and `/api/auth/email/request-code` on `/login`:
+The login page renders the configured public widget and submits its single-use token with `/api/auth/cloudflare` and `/api/auth/email/request-code`. Siteverify checks `success`, the `login` action, and an exact allowed hostname. Configure the site key, secret, and hostname allowlist on the Node origin:
 ```env
 CLOUDFLARE_TURNSTILE_SITE_KEY=0x4AAAAAAA...
 CLOUDFLARE_TURNSTILE_SECRET_KEY=0x4AAAAAAA...
+TURNSTILE_HOSTNAMES=bolek-hris.pages.dev
 ```
 Add your development, preview, and production hostnames to the Turnstile widget hostname list in the Cloudflare Dashboard.
 
@@ -109,10 +109,10 @@ EMAIL_FROM="Bolek HRIS <no-reply@bolekhris.io>"
 
 ### Node.js 22 Direct Start
 ```bash
-npm ci
-npm run lint
-npm run build
-NODE_ENV=production PORT=3000 npm start
+bun install --frozen-lockfile
+bun run lint
+bun run build
+NODE_ENV=production PORT=3000 bun run start
 ```
 
 ### Docker Container (with persistent SQLite volume)
@@ -122,13 +122,12 @@ docker run -d -p 3000:3000 -v bolek_data:/app/.data --env-file .env bolek-hris
 ```
 Verify container health at `GET /api/health`.
 
-### Cloudflare Worker Edge Gateway (`wrangler.toml` + `cloudflare/worker.ts`)
+### Cloudflare Pages (`wrangler.toml` + `functions/_middleware.ts`)
 ```bash
-npm run build
-npx wrangler secret put ORIGIN_URL
-npx wrangler deploy
+bun install --frozen-lockfile
+bun run build
+npx wrangler pages deploy dist --project-name=bolek-hris
 ```
-`cloudflare/worker.ts` enforces HTTPS, terminates TLS at the Cloudflare edge (use **SSL/TLS: Full (strict)**), forwards `Cf-Access-Jwt-Assertion`, `CF_Authorization`, `x-forwarded-host`, and `x-forwarded-proto`, and attaches HTTP security headers while keeping `HttpOnly` session cookies and WebAuthn origins same-origin.
+The GitHub Actions workflow syncs `CLOUDFLARE_ORIGIN_URL` as the encrypted Pages Function secret `ORIGIN_URL`. `functions/_middleware.ts` proxies `/api/*` and `/auth/*` to the Node origin; Pages serves the SPA from `dist/`.
 
-### Cloudflare Pages (`dist/`)
-Configure Cloudflare Pages with build command `npm run build`, output directory `dist`, `NODE_VERSION = 22`, and route `/api/*` and `/auth/*` through `cloudflare/worker.ts` to your `ORIGIN_URL`.
+`cloudflare/worker.ts` enforces HTTPS, forwards `Cf-Access-Jwt-Assertion`, `CF_Authorization`, `x-forwarded-host`, and `x-forwarded-proto`, and attaches HTTP security headers while keeping `HttpOnly` session cookies and WebAuthn origins same-origin. The Node origin must remain separately deployed with persistent SQLite storage; Cloudflare Pages does not host the current Express/SQLite backend.

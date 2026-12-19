@@ -1,15 +1,15 @@
 # Bolek HRIS — GitHub & Cloudflare Bindings, Secrets & Environment Matrix
 
-This document is the authoritative reference for every **GitHub binding**, **GitHub Actions secret**, **Cloudflare Worker/Pages binding**, **Zero Trust Access policy**, **Turnstile key**, and **Node 22 Express origin secret** required to run **Bolek HRIS** in production.
+This document is the authoritative reference for every **GitHub binding**, **GitHub Actions secret**, **Cloudflare Pages Function binding**, **Zero Trust Access policy**, **Turnstile key**, and **Node 22 Express origin secret** required to run **Bolek HRIS** in production.
 
 ---
 
 ## 1. Architecture Split: Edge vs. Origin
 
-Bolek HRIS runs a stateful **Node.js 22 + Express 4 + SQLite WAL** backend (`server.ts`) paired with an optional **Cloudflare Edge Gateway** (`cloudflare/worker.ts` + `wrangler.toml`).
+Bolek HRIS runs a stateful **Node.js 22 + Express 4 + SQLite WAL** backend (`server.ts`) paired with a **Cloudflare Pages** frontend and API/auth proxy (`functions/_middleware.ts`).
 
 ```text
-Browser ──HTTPS──▶ Cloudflare Edge (Zero Trust / Turnstile / Worker Proxy)
+Browser ──HTTPS──▶ Cloudflare Pages (Zero Trust / Turnstile / Pages Function Proxy)
                       │  Preserves:
                       │   • Cf-Access-Jwt-Assertion / CF_Authorization cookie
                       │   • x-forwarded-host & x-forwarded-proto
@@ -23,7 +23,7 @@ Browser ──HTTPS──▶ Cloudflare Edge (Zero Trust / Turnstile / Worker Pr
                       └── SMTP (Nodemailer) / AWS SES v2 Mailer
 ```
 
-Because SQLite WAL and `node:crypto` FIDO2/OIDC verification execute on the Node 22 Express origin, **application secrets belong on the Express origin**, while the **Cloudflare Worker only needs `ORIGIN_URL`**.
+Because SQLite WAL and `node:crypto` FIDO2/OIDC verification execute on the Node 22 Express origin, **application secrets belong on the Express origin**. The Pages Function needs the `ORIGIN_URL` secret for API/auth proxying; Pages serves the built SPA from `dist/`.
 
 ---
 
@@ -50,7 +50,7 @@ Configure under **GitHub -> Settings -> Developer settings -> OAuth Apps -> New 
 
 ### 2.2 GitHub Actions Secrets & Variables
 
-Used by `.github/workflows/ci.yml` (runs on every `push`/`pull_request` to `main`/`master` with zero secrets required) and `.github/workflows/deploy-cloudflare.yml` (manual `workflow_dispatch` deployment).
+Used by `.github/workflows/ci.yml` (runs on every `push`/`pull_request` to `main`/`master` with zero secrets required) and `.github/workflows/deploy-cloudflare.yml` (manual `workflow_dispatch` deployment of the Pages site and Functions).
 
 Configure under **GitHub Repository -> Settings -> Secrets and variables -> Actions**:
 
@@ -58,20 +58,12 @@ Configure under **GitHub Repository -> Settings -> Secrets and variables -> Acti
 
 | Secret Name | Required For | Where to Obtain / Format |
 | :--- | :--- | :--- |
-| `CLOUDFLARE_API_TOKEN` | `deploy-cloudflare.yml` | Cloudflare Dashboard -> **My Profile -> API Tokens -> Create Token** (see required permissions below) |
+| `CLOUDFLARE_API_TOKEN` | `deploy-cloudflare.yml` | Cloudflare Dashboard -> **My Profile -> API Tokens -> Create Token** (Account -> Cloudflare Pages -> Edit) |
 | `CLOUDFLARE_ACCOUNT_ID` | `deploy-cloudflare.yml` | Cloudflare Dashboard -> **Workers & Pages -> Overview -> Account ID** (32-char hex) |
-| `CLOUDFLARE_ORIGIN_URL` | `deploy-cloudflare.yml` (`worker` / `both`) | Public HTTPS URL of your Node 22 Express origin, e.g. `https://origin-hr.yourdomain.com` (no trailing slash) |
+| `CLOUDFLARE_ORIGIN_URL` | `deploy-cloudflare.yml` | Required public HTTPS URL of your Node 22 Express origin, e.g. `https://origin-hr.yourdomain.com` (no trailing slash). Deployed as the encrypted Worker secret `ORIGIN_URL`. |
 
-**Minimum Scopes for `CLOUDFLARE_API_TOKEN`**:
-- `Account` -> `Workers Scripts` -> `Edit`
+**Minimum Scope for `CLOUDFLARE_API_TOKEN`**:
 - `Account` -> `Cloudflare Pages` -> `Edit`
-- `Zone` -> `Workers Routes` -> `Edit` *(only needed if attaching custom domain `routes` in `wrangler.toml`)*
-
-#### Repository Variables (Optional)
-
-| Variable Name | Default | Purpose |
-| :--- | :--- | :--- |
-| `CLOUDFLARE_PAGES_PROJECT` | `bolek-hris` | Target Cloudflare Pages project name when deploying `dist/` |
 
 #### Recommended GitHub Environment Protection
 - Create an Actions Environment named **`production`** with **Required reviewers** and restrict branch deployment to `main` if enabling automated CD triggers.
@@ -80,16 +72,11 @@ Configure under **GitHub Repository -> Settings -> Secrets and variables -> Acti
 
 ## 3. Cloudflare Bindings, Zero Trust & Edge Secrets
 
-### 3.1 Cloudflare Worker Edge Gateway (`wrangler.toml` + `cloudflare/worker.ts`)
+### 3.1 Cloudflare Pages Function (`wrangler.toml` + `functions/_middleware.ts`)
 
 | Binding / Key | Type | Target | Required? | Purpose |
 | :--- | :--- | :--- | :--- | :--- |
-| `ORIGIN_URL` | **Encrypted Worker Secret** (`WorkerEnv.ORIGIN_URL`) | Worker | **Yes** (for Worker proxy) | Upstream HTTPS origin running `server.ts`. Set via `npx wrangler secret put ORIGIN_URL`. |
-| `NODE_ENV` | `[vars]` plain variable | Worker / Pages | Yes (`"production"`) | Production mode indicator. |
-| `EMAIL_FROM` | `[vars]` plain variable | Origin / Pages | Recommended | Sender identity for Waterline HTML emails. |
-| `AWS_SES_REGION` | `[vars]` plain variable | Origin / Pages | Optional | AWS SES region if using SES v2. |
-| `ASSETS` | Optional `[assets]` binding | Worker | Optional | Only needed if serving `dist/` directly from the Worker instead of the Node origin or Cloudflare Pages. |
-| `HR_DB` / `SESSION_CACHE` / `HR_DOCUMENTS` | Optional D1 / KV / R2 | Worker | Optional | Extension placeholders in `wrangler.toml`; not required while SQLite WAL runs on the Node origin. |
+| `ORIGIN_URL` | **Encrypted Pages Function Secret** (`context.env.ORIGIN_URL`) | Pages | **Yes** (for API/auth proxy) | Upstream HTTPS origin running `server.ts`; synchronized from the GitHub Actions secret `CLOUDFLARE_ORIGIN_URL`. |
 
 **Forwarded Edge Headers in `cloudflare/worker.ts`**:
 - `x-forwarded-host` -> incoming host (keeps GitHub OAuth `redirect_uri`, Cloudflare OIDC `redirect_uri`, and WebAuthn `rpID` aligned to your public domain)
@@ -103,17 +90,9 @@ Configure under **GitHub Repository -> Settings -> Secrets and variables -> Acti
 
 ---
 
-### 3.2 Cloudflare Pages Build Settings (`pages_build_output_dir = "dist"`)
+### 3.2 Pages Static Assets and API Routing
 
-If deploying the static frontend separately to Cloudflare Pages:
-
-| Setting | Value |
-| :--- | :--- |
-| **Framework preset** | `Vite` |
-| **Build command** | `npm run build` |
-| **Build output directory** | `dist` |
-| **Node.js compatibility** | `NODE_VERSION = 22` |
-| **API & Auth Routing** | Route `/api/*` and `/auth/*` to `cloudflare/worker.ts` (or a Pages Function proxy) targeting `ORIGIN_URL` so `bolek_session` cookies remain **same-origin**. |
+The deploy workflow builds `dist/` and deploys it to the `bolek-hris` Pages project. Pages serves the SPA and `functions/_middleware.ts` proxies `/api/*` and `/auth/*` to the HTTPS Node origin in `ORIGIN_URL`. This keeps frontend, API, authentication callbacks, and cookies on the same origin. The existing Express/SQLite backend must still run on a separate Node.js host with persistent storage.
 
 ---
 
@@ -158,8 +137,9 @@ Protects `POST /api/auth/cloudflare` and `POST /api/auth/email/request-code` via
 
 | Variable | Scope | Notes |
 | :--- | :--- | :--- |
-| `CLOUDFLARE_TURNSTILE_SITE_KEY` | Public (returned by `/api/auth/providers`) | Register all hostnames (`localhost`, AI Studio URLs, production domain) in Cloudflare Turnstile widget settings |
-| `CLOUDFLARE_TURNSTILE_SECRET_KEY` | **Origin Secret Only** | Never expose in client code or `VITE_*` |
+| `CLOUDFLARE_TURNSTILE_SITE_KEY` | Public | Rendered by the login page; register the production and local development hostnames in the widget settings |
+| `CLOUDFLARE_TURNSTILE_SECRET_KEY` | **Required origin secret** | Never expose in client code or `VITE_*`; Siteverify fails closed if missing |
+| `TURNSTILE_HOSTNAMES` | Origin config | Comma-separated exact `hostname` values accepted from Siteverify; production must not include `localhost` or `127.0.0.1` |
 
 ---
 
@@ -180,8 +160,9 @@ Set these in your origin host (Docker `--env-file`, Cloud Run Secrets, systemd u
 | `CLOUDFLARE_ACCESS_AUD` | Secret | With Edge JWT | Validates `aud` claim on `Cf-Access-Jwt-Assertion` / `CF_Authorization`. |
 | `CLOUDFLARE_ACCESS_CLIENT_ID` | Config / Secret | With OIDC SSO | Enables PKCE OIDC flow (`/api/auth/cloudflare/url`). |
 | `CLOUDFLARE_ACCESS_CLIENT_SECRET` | **Secret** | With OIDC SSO | Authenticates OIDC `/token` exchange. |
-| `CLOUDFLARE_TURNSTILE_SITE_KEY` | Public Key | Optional | Renders Turnstile challenge widget on `/login`. |
-| `CLOUDFLARE_TURNSTILE_SECRET_KEY` | **Secret** | With Turnstile | Enforces server-side Turnstile verification. |
+| `CLOUDFLARE_TURNSTILE_SITE_KEY` | Public Key | Optional override | Sitekey rendered on `/login`. |
+| `CLOUDFLARE_TURNSTILE_SECRET_KEY` | **Secret** | Required for protected login endpoints | Enforces server-side Turnstile verification. |
+| `TURNSTILE_HOSTNAMES` | Config | Required for protected login endpoints | Exact allowed hostname(s) and `login` action validation. |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS` | **Secret** (`PASS`) | Email Priority 1 | Enables Waterline HTML transactional emails & Email OTP sign-in. |
 | `AWS_SES_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | **Secret** (`KEY`) | Email Priority 2 | Direct AWS SES v2 transport when SMTP is unset. |
 | `EMAIL_FROM` | Config | With Email | Verified sender identity, e.g. `Bolek HRIS <no-reply@bolekhris.io>`. |
@@ -194,7 +175,7 @@ After configuring secrets and deploying:
 
 ```bash
 # 1. Verify TypeScript, Vite bundle, and Node 22 server modules
-npm run lint && npm run build && node --check server.ts
+bun run lint && bun run build && node --check server.ts
 
 # 2. Verify live origin health & provider flags (never leaks secrets)
 curl -fsS https://hr.yourdomain.com/api/health

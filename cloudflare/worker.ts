@@ -1,13 +1,14 @@
 /**
- * Cloudflare Worker Gateway for Bolek HRIS
+ * Shared Cloudflare request proxy for Bolek HRIS Pages middleware.
  *
- * Bridges Cloudflare Pages / Zero Trust Access / Custom Domains to the Node 22 Express
+ * Bridges Cloudflare Pages / Zero Trust Access to the Node 22 Express
  * origin while preserving Cf-Access-Jwt-Assertion, CF_Authorization cookies, WebAuthn origin
  * headers, and HttpOnly session cookies.
  */
 
 export interface WorkerEnv {
-  ORIGIN_URL: string;
+  ASSETS: { fetch(request: Request): Promise<Response> };
+  ORIGIN_URL?: string;
 }
 
 export default {
@@ -19,12 +20,22 @@ export default {
       return Response.redirect(incomingUrl.toString(), 301);
     }
 
-    const originBase = (env.ORIGIN_URL || '').replace(/\/$/, '');
+    const isOriginRequest =
+      incomingUrl.pathname === '/api' ||
+      incomingUrl.pathname.startsWith('/api/') ||
+      incomingUrl.pathname === '/auth' ||
+      incomingUrl.pathname.startsWith('/auth/');
+
+    if (!isOriginRequest) {
+      return withSecurityHeaders(await env.ASSETS.fetch(request));
+    }
+
+    const originBase = env.ORIGIN_URL?.replace(/\/+$/, '');
     if (!originBase) {
-      return new Response(
+      return withSecurityHeaders(new Response(
         JSON.stringify({ error: 'ORIGIN_URL binding is not configured on this Worker.' }),
         { status: 500, headers: { 'content-type': 'application/json' } },
-      );
+      ));
     }
 
     const targetUrl = new URL(`${originBase}${incomingUrl.pathname}${incomingUrl.search}`);
@@ -40,15 +51,23 @@ export default {
     });
 
     const upstreamRes = await fetch(upstreamReq);
-    const responseHeaders = new Headers(upstreamRes.headers);
-    responseHeaders.set('X-Content-Type-Options', 'nosniff');
-    responseHeaders.set('X-Frame-Options', 'SAMEORIGIN');
-    responseHeaders.set('Referrer-Policy', 'strict-origin-when-cross-origin');
-
-    return new Response(upstreamRes.body, {
+    return withSecurityHeaders(new Response(upstreamRes.body, {
       status: upstreamRes.status,
       statusText: upstreamRes.statusText,
-      headers: responseHeaders,
-    });
+      headers: upstreamRes.headers,
+    }));
   },
 };
+
+function withSecurityHeaders(response: Response): Response {
+  const responseHeaders = new Headers(response.headers);
+  responseHeaders.set('X-Content-Type-Options', 'nosniff');
+  responseHeaders.set('X-Frame-Options', 'SAMEORIGIN');
+  responseHeaders.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: responseHeaders,
+  });
+}

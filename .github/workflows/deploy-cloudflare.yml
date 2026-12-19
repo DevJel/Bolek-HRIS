@@ -2,31 +2,14 @@ name: Deploy to Cloudflare
 
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: "Cloudflare deployment target"
-        required: true
-        default: "worker"
-        type: choice
-        options:
-          - worker
-          - pages
-          - both
-      pages_project:
-        description: "Cloudflare Pages project name (used when target includes pages)"
-        required: false
-        default: "bolek-hris"
-        type: string
 
 permissions:
   contents: read
-  deployments: write
 
 jobs:
   deploy-cloudflare:
-    name: Build & Deploy to Cloudflare
+    name: Build & Deploy Bolek HRIS
     runs-on: ubuntu-latest
-    if: ${{ secrets.CLOUDFLARE_API_TOKEN != '' && secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
 
     steps:
       - name: Checkout repository
@@ -36,38 +19,35 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: "npm"
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
 
       - name: Install dependencies
-        run: npm ci
+        run: bun install --frozen-lockfile
 
       - name: Typecheck & build production SPA
         run: |
-          npm run lint
-          npm run build
+          bun run lint
+          bun run build
 
-      - name: Sync Worker ORIGIN_URL secret (if provided)
-        if: ${{ (inputs.target == 'worker' || inputs.target == 'both') && secrets.CLOUDFLARE_ORIGIN_URL != '' }}
-        uses: cloudflare/wrangler-action@v3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: secret put ORIGIN_URL
+      - name: Verify deployment secrets
         env:
-          ORIGIN_URL: ${{ secrets.CLOUDFLARE_ORIGIN_URL }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ORIGIN_URL: ${{ secrets.CLOUDFLARE_ORIGIN_URL }}
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Missing CLOUDFLARE_API_TOKEN repository secret"; exit 1; }
+          test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "::error::Missing CLOUDFLARE_ACCOUNT_ID repository secret"; exit 1; }
+          test -n "$CLOUDFLARE_ORIGIN_URL" || { echo "::error::Missing CLOUDFLARE_ORIGIN_URL repository secret (HTTPS URL of the Node.js origin)"; exit 1; }
 
-      - name: Deploy Cloudflare Edge Gateway Worker
-        if: ${{ inputs.target == 'worker' || inputs.target == 'both' }}
+      - name: Deploy Cloudflare Pages and sync origin binding
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: deploy
-
-      - name: Deploy Vite SPA to Cloudflare Pages
-        if: ${{ inputs.target == 'pages' || inputs.target == 'both' }}
-        uses: cloudflare/wrangler-action@v3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy dist --project-name=${{ inputs.pages_project || vars.CLOUDFLARE_PAGES_PROJECT || 'bolek-hris' }}
+          command: pages deploy dist --project-name=bolek-hris
+          preCommands: |
+            printf '%s' "$CLOUDFLARE_ORIGIN_URL" | wrangler pages secret put ORIGIN_URL --project-name=bolek-hris
+        env:
+          CLOUDFLARE_ORIGIN_URL: ${{ secrets.CLOUDFLARE_ORIGIN_URL }}
