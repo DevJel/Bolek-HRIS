@@ -16,9 +16,9 @@ Last verified: 2026-12-19
 
 The Pages frontend and the Node.js origin are separate services. The application API, authentication, passkeys, HR records, and SQLite persistence run on the Node.js 22 / Express origin; Pages only proxies those routes.
 
-The deployed Pages production configuration currently does not expose a configured `ORIGIN_URL` environment binding/secret. The deployed Pages Worker settings inspected for the latest production deployment showed only Cloudflare's standard Pages metadata bindings. As a result, `GET /api/health` through the production Pages hostname currently returns HTTP 500 rather than the expected JSON health response.
+The deployed Pages production configuration currently does not expose a configured `ORIGIN_URL` environment binding/secret. The deployed Pages Worker currently has no confirmed active Node origin configuration. As a result, `GET /api/health` through the production Pages hostname currently returns HTTP 500 rather than the expected JSON health response.
 
-The Pages project configuration also does not show the required Workers AI binding named `AI` for the app-help assistant.
+The Workers AI binding named `AI` has now been provisioned in both the Pages Production and Preview environments. This binding will be included in the next Pages deployment.
 
 The old Cloud Run preview URL previously referenced by the repository was checked on 2026-12-19. Its root, `/api/health`, and `/api/auth/providers` endpoints returned HTTP 404, so it must not be reused as the production origin without a new successful verification.
 
