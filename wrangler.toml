@@ -1,65 +1,31 @@
 # ==============================================================================
-# Cloudflare Edge Worker & Pages Deployment Configuration — Bolek HRIS
+# Cloudflare Pages Deployment Configuration — Bolek HRIS
 # ==============================================================================
 # Architecture:
-#   1. `cloudflare/worker.ts` runs as an HTTPS edge proxy / gateway in front of
-#      your Node 22 Express + SQLite WAL origin (`server.ts`).
-#   2. Forwards Zero Trust headers (`Cf-Access-Jwt-Assertion`, `CF_Authorization`),
-#      `x-forwarded-host`, `x-forwarded-proto`, and `HttpOnly` session cookies
-#      while keeping WebAuthn Passkey RP ID and OAuth callbacks same-origin.
-#   3. `pages_build_output_dir = "dist"` supports Cloudflare Pages static builds
-#      paired with an API proxy route for `/api/*` and `/auth/*`.
+#   1. Cloudflare Pages serves the built SPA from `dist/`.
+#   2. `functions/_middleware.ts` proxies API/auth requests to the Node origin,
+#      except `/api/assistant/chat`, which is handled by a Pages Function.
+#   3. Forwarded Access headers, cookies, and original host/proto preserve auth
+#      callbacks and WebAuthn origins.
 #
 # Full Reference: docs/BINDINGS_AND_SECRETS.md
 # ==============================================================================
 
 name = "bolek-hris"
-main = "cloudflare/worker.ts"
 compatibility_date = "2025-03-01"
 compatibility_flags = ["nodejs_compat"]
-pages_build_output_dir = "dist"
+pages_build_output_dir = "./dist"
 
 # ------------------------------------------------------------------------------
-# Plain-Text Worker / Pages Environment Variables (`[vars]`)
-# Safe non-secret values committed to source control. Override per-environment
-# via Cloudflare Dashboard -> Workers & Pages -> Settings -> Variables.
+# Required Pages Function secret, synchronized from the GitHub Actions
+# `CLOUDFLARE_ORIGIN_URL` secret by deploy-cloudflare.yml.
+# The Workers AI binding `AI` must be added from the Pages dashboard separately.
 # ------------------------------------------------------------------------------
-[vars]
-NODE_ENV = "production"
-EMAIL_FROM = "Bolek HRIS <no-reply@bolekhris.io>"
-AWS_SES_REGION = "us-east-1"
-# APP_URL = "https://hr.yourdomain.com"
-# CLOUDFLARE_ACCESS_TEAM_DOMAIN = "yourteam.cloudflareaccess.com"
-# CLOUDFLARE_TURNSTILE_SITE_KEY = "0x4AAAAAAA..."
-
-# ------------------------------------------------------------------------------
-# Required Worker Gateway Binding (Secret — DO NOT commit real origin URLs if private)
-# Consumed by `cloudflare/worker.ts` (`WorkerEnv.ORIGIN_URL`):
-#   npx wrangler secret put ORIGIN_URL
-# Value: https://your-express-origin.example.com (no trailing slash)
-# ------------------------------------------------------------------------------
-
-# ------------------------------------------------------------------------------
-# Optional Production Custom Domain Routes (uncomment when attaching custom domain)
-# ------------------------------------------------------------------------------
-# workers_dev = false
-# routes = [
-#   { pattern = "hr.yourdomain.com/*", zone_name = "yourdomain.com" }
-# ]
-
-# ------------------------------------------------------------------------------
-# Optional Worker Static Assets Binding (if serving `dist/` directly from Worker)
-# Note: Only enable when using a single Worker for both static assets & proxy.
-# ------------------------------------------------------------------------------
-# [assets]
-# directory = "dist"
-# binding = "ASSETS"
-# not_found_handling = "single-page-application"
 
 # ------------------------------------------------------------------------------
 # Optional Cloudflare Native Storage Bindings (Extension Templates)
 # Bolek HRIS persists HR data in SQLite WAL on the Node 22 Express origin today.
-# Uncomment & wire in `cloudflare/worker.ts` only if migrating state to Cloudflare:
+# Uncomment and wire these only if migrating state to Cloudflare:
 # ------------------------------------------------------------------------------
 # [[kv_namespaces]]
 # binding = "SESSION_CACHE"
@@ -77,8 +43,8 @@ AWS_SES_REGION = "us-east-1"
 # ==============================================================================
 # Encrypted Secrets Checklist
 # ------------------------------------------------------------------------------
-# A. Cloudflare Worker Edge Secret (`npx wrangler secret put <NAME>`):
-#    - ORIGIN_URL                      (Required by cloudflare/worker.ts)
+# A. Cloudflare Pages Function Secret:
+#    - ORIGIN_URL                      (Required by functions/_middleware.ts)
 #
 # B. Node 22 Express Origin Server Secrets (Cloud Run / Docker / Fly / VM env):
 #    - SESSION_SECRET                  (Required >= 32-char HMAC key)

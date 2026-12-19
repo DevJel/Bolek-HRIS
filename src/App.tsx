@@ -16,6 +16,7 @@ import {
   YAxis,
 } from 'recharts';
 import { ConfirmModal } from './components/ConfirmModal';
+import { AssistantChat } from './components/AssistantChat';
 import { GlassModal } from './components/GlassModal';
 import { NavIcons, UiIcon, type UiIconName } from './components/Icons';
 import { NimbusNav } from './components/NimbusNav';
@@ -5430,6 +5431,7 @@ export default function App() {
           }
         }}
       />
+      {sessionUser && !isLoginRoute && !isLandingRoute && <AssistantChat />}
     </div>
   );
 }

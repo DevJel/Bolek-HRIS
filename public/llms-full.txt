@@ -80,5 +80,5 @@
 
 - **GitHub OAuth**: `GITHUB_CLIENT_ID` + `GITHUB_CLIENT_SECRET`, callback `<APP_URL>/auth/callback`
 - **GitHub Actions**: `.github/workflows/ci.yml` + `.github/workflows/deploy-cloudflare.yml` (`CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_ORIGIN_URL`)
-- **Cloudflare Worker (`wrangler.toml` + `cloudflare/worker.ts`)**: `ORIGIN_URL` Worker secret binding forwarding `Cf-Access-Jwt-Assertion`, `CF_Authorization`, `x-forwarded-host`, `x-forwarded-proto`
+- **Cloudflare Pages Function (`wrangler.toml` + `functions/_middleware.ts`)**: `ORIGIN_URL` Pages secret binding forwarding `Cf-Access-Jwt-Assertion`, `CF_Authorization`, `x-forwarded-host`, `x-forwarded-proto`
 - **Cloudflare Zero Trust & Turnstile**: `CLOUDFLARE_ACCESS_TEAM_DOMAIN`, `CLOUDFLARE_ACCESS_AUD`, `CLOUDFLARE_ACCESS_CLIENT_ID`, `CLOUDFLARE_ACCESS_CLIENT_SECRET` (OIDC callback `<APP_URL>/auth/cloudflare/callback`), `CLOUDFLARE_TURNSTILE_SITE_KEY`, `CLOUDFLARE_TURNSTILE_SECRET_KEY`

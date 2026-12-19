@@ -17,6 +17,8 @@ import {
 } from '../services/api';
 import { playDropSound, playNoticeSound, playRejectSound, playSuccessSound } from '../utils/sound';
 
+const TURNSTILE_SITE_KEY = '0x4AAAAAAG3iy6dTWzJ9RkBI';
+
 declare global {
   interface Window {
     turnstile?: {
@@ -25,10 +27,14 @@ declare global {
         options: {
           sitekey: string;
           theme?: 'light' | 'dark';
+          action?: string;
           callback: (token: string) => void;
+          'expired-callback'?: () => void;
+          'error-callback'?: () => void;
         },
       ) => string;
       reset: (widgetId?: string) => void;
+      remove?: (widgetId: string) => void;
     };
   }
 }
@@ -65,6 +71,7 @@ export function LoginPage({ sound, onAuthenticated, onNotice }: LoginPageProps) 
   const turnstileRef = useRef<HTMLDivElement | null>(null);
   const widgetIdRef = useRef<string | undefined>(undefined);
   const redirectTimerRef = useRef<number | null>(null);
+  const turnstileSiteKey = providers?.turnstileSiteKey || TURNSTILE_SITE_KEY;
 
   const busy = loadingAction !== null;
   const passkeyAvailable = isPasskeySupported();
@@ -84,31 +91,54 @@ export function LoginPage({ sound, onAuthenticated, onNotice }: LoginPageProps) 
   }, []);
 
   useEffect(() => {
-    const siteKey = providers?.turnstileSiteKey;
-    if (!siteKey || !turnstileRef.current) return;
+    if (!turnstileSiteKey || !turnstileRef.current) return;
+    let active = true;
 
     const mountWidget = () => {
-      if (!turnstileRef.current || !window.turnstile) return;
+      if (!active || !turnstileRef.current || !window.turnstile) return;
       turnstileRef.current.innerHTML = '';
       widgetIdRef.current = window.turnstile.render(turnstileRef.current, {
-        sitekey: siteKey,
+        sitekey: turnstileSiteKey,
         theme: 'light',
+        action: 'login',
         callback: (token: string) => setTurnstileToken(token),
+        'expired-callback': () => setTurnstileToken(''),
+        'error-callback': () => {
+          setTurnstileToken('');
+          setErrorMsg('Security verification could not load. Please try again.');
+        },
       });
     };
 
     if (window.turnstile) {
       mountWidget();
-      return;
+    } else {
+      const script = document.createElement('script');
+      script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+      script.async = true;
+      script.defer = true;
+      script.onload = mountWidget;
+      script.onerror = () => {
+        if (active) setErrorMsg('Security verification could not load. Please try again.');
+      };
+      document.head.appendChild(script);
     }
 
-    const script = document.createElement('script');
-    script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
-    script.async = true;
-    script.defer = true;
-    script.onload = mountWidget;
-    document.head.appendChild(script);
-  }, [providers?.turnstileSiteKey]);
+    return () => {
+      active = false;
+      if (widgetIdRef.current) {
+        window.turnstile?.remove?.(widgetIdRef.current);
+        widgetIdRef.current = undefined;
+      }
+    };
+  }, [turnstileSiteKey]);
+
+  function resetTurnstile() {
+    setTurnstileToken('');
+    if (widgetIdRef.current) {
+      window.turnstile?.reset(widgetIdRef.current);
+    }
+  }
 
   function finishSignIn(user: SessionUser | null | undefined) {
     if (!user || !user.email) {
@@ -174,6 +204,11 @@ export function LoginPage({ sound, onAuthenticated, onNotice }: LoginPageProps) 
 
   async function handleSsoLogin() {
     setErrorMsg('');
+    if (!providers?.ssoRedirectUrlAvailable && !turnstileToken) {
+      setErrorMsg('Complete the security check before continuing.');
+      playRejectSound(sound);
+      return;
+    }
     setLoadingAction('sso');
     try {
       if (providers?.ssoRedirectUrlAvailable) {
@@ -197,6 +232,7 @@ export function LoginPage({ sound, onAuthenticated, onNotice }: LoginPageProps) 
       setErrorMsg(err instanceof Error ? err.message : 'Single sign-on is unavailable.');
     } finally {
       setLoadingAction(null);
+      resetTurnstile();
     }
   }
 
@@ -249,6 +285,11 @@ export function LoginPage({ sound, onAuthenticated, onNotice }: LoginPageProps) 
       setErrorMsg('Enter a valid work email address.');
       return;
     }
+    if (!turnstileToken) {
+      playRejectSound(sound);
+      setErrorMsg('Complete the security check before requesting a code.');
+      return;
+    }
 
     setErrorMsg('');
     setLoadingAction('otp-send');
@@ -262,6 +303,7 @@ export function LoginPage({ sound, onAuthenticated, onNotice }: LoginPageProps) 
       setErrorMsg(err instanceof Error ? err.message : 'Could not send verification code.');
     } finally {
       setLoadingAction(null);
+      resetTurnstile();
     }
   }
 
@@ -544,9 +586,7 @@ export function LoginPage({ sound, onAuthenticated, onNotice }: LoginPageProps) 
                   />
                 </label>
 
-                {providers?.turnstileSiteKey && (
-                  <div ref={turnstileRef} className="flex justify-center py-1" />
-                )}
+                <div ref={turnstileRef} className="flex justify-center py-1" />
 
                 <button
                   type="submit"

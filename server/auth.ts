@@ -313,8 +313,23 @@ async function verifyCloudflareAccessRequest(
 
 async function verifyTurnstileToken(token: string | undefined, remoteIp?: string): Promise<boolean> {
   const secret = process.env.CLOUDFLARE_TURNSTILE_SECRET_KEY;
-  if (!secret) return true;
-  if (!token) return false;
+  const expectedHostnames = new Set(
+    (process.env.TURNSTILE_HOSTNAMES || '')
+      .split(',')
+      .map((hostname) => hostname.trim().toLowerCase())
+      .filter(Boolean),
+  );
+  if (
+    !secret ||
+    !token ||
+    token.length > 2048 ||
+    expectedHostnames.size === 0 ||
+    (process.env.NODE_ENV === 'production' &&
+      (expectedHostnames.has('localhost') || expectedHostnames.has('127.0.0.1')))
+  ) {
+    return false;
+  }
+
   try {
     const body = new URLSearchParams({
       secret,
@@ -325,9 +340,16 @@ async function verifyTurnstileToken(token: string | undefined, remoteIp?: string
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: body.toString(),
+      signal: AbortSignal.timeout(10_000),
     });
-    const data = (await res.json()) as { success?: boolean };
-    return Boolean(data.success);
+    if (!res.ok) return false;
+    const data = (await res.json()) as { success?: boolean; action?: string; hostname?: string };
+    return (
+      data.success === true &&
+      data.action === 'login' &&
+      typeof data.hostname === 'string' &&
+      expectedHostnames.has(data.hostname.toLowerCase())
+    );
   } catch {
     return false;
   }
@@ -770,7 +792,7 @@ export function registerAuthRoutes(app: Express): void {
       return;
     }
 
-    if (process.env.CLOUDFLARE_TURNSTILE_SECRET_KEY) {
+    if (turnstileToken || process.env.CLOUDFLARE_TURNSTILE_SECRET_KEY) {
       if (!requestedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(requestedEmail)) {
         res.status(400).json({ error: 'Enter your work email address to continue with Single Sign-On.' });
         return;
@@ -833,12 +855,10 @@ export function registerAuthRoutes(app: Express): void {
       return;
     }
 
-    if (process.env.CLOUDFLARE_TURNSTILE_SECRET_KEY) {
-      const ok = await verifyTurnstileToken(turnstileToken, req.ip);
-      if (!ok) {
-        res.status(403).json({ error: 'Security verification failed. Please try again.' });
-        return;
-      }
+    const ok = await verifyTurnstileToken(turnstileToken, req.ip);
+    if (!ok) {
+      res.status(403).json({ error: 'Security verification failed. Please try again.' });
+      return;
     }
 
     const code = String(crypto.randomInt(100000, 999999));

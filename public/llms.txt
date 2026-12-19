@@ -17,7 +17,7 @@
 
 - **Frontend**: React 19, TypeScript, Vite 8, Tailwind CSS v4, React Router v7, Motion, Recharts, SimpleWebAuthn Browser, WebGL2/GLSL, Web Audio API
 - **Backend**: Node.js 22, Express 4, SQLite (`node:sqlite` WAL), SimpleWebAuthn Server, HMAC-SHA256 `HttpOnly` Sessions, Nodemailer SMTP, AWS SES v2 SDK
-- **Auth & Edge**: WebAuthn Passkeys, GitHub OAuth 2.0 + Actions, Cloudflare Worker Gateway (`ORIGIN_URL`), Zero Trust Access (RS256 JWKS + SaaS OIDC PKCE) & Turnstile
+- **Auth & Edge**: WebAuthn Passkeys, GitHub OAuth 2.0 + Actions, Cloudflare Pages Functions proxy (`ORIGIN_URL`), Zero Trust Access (RS256 JWKS + SaaS OIDC PKCE) & Turnstile
 
 ## Optional Context
 

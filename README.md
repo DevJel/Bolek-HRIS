@@ -48,8 +48,8 @@ Full instructions, callback URLs, Cloudflare API token scopes, and optional bind
 | :--- | :--- | :--- | :--- |
 | **Origin Server** | `SESSION_SECRET`, `APP_URL`, `DATABASE_PATH`, `NODE_ENV` | Secret / Config | `server.ts`, `server/security.ts`, `server/db.ts` |
 | **GitHub OAuth App** | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` *(Callback: `<APP_URL>/auth/callback`)* | Origin Secrets | `server/auth.ts` (`read:user user:email`) |
-| **GitHub Actions CI/CD** | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_ORIGIN_URL`, `CLOUDFLARE_PAGES_PROJECT` | GitHub Repo Secrets / Var | `.github/workflows/deploy-cloudflare.yml` |
-| **Cloudflare Worker Edge** | `ORIGIN_URL` (`npx wrangler secret put ORIGIN_URL`) | Worker Secret Binding | `cloudflare/worker.ts` + `wrangler.toml` |
+| **GitHub Actions CI/CD** | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_ORIGIN_URL` | GitHub Repository Secrets | `.github/workflows/deploy-cloudflare.yml` |
+| **Cloudflare Pages** | `ORIGIN_URL` | Pages Function Secret Binding | `functions/_middleware.ts` + `wrangler.toml` |
 | **Cloudflare Zero Trust & OIDC** | `CLOUDFLARE_ACCESS_TEAM_DOMAIN`, `CLOUDFLARE_ACCESS_AUD`, `CLOUDFLARE_ACCESS_CLIENT_ID`, `CLOUDFLARE_ACCESS_CLIENT_SECRET` *(Callback: `<APP_URL>/auth/cloudflare/callback`)* | Origin Config & Secrets | `server/auth.ts` (RS256 JWKS + PKCE S256) |
 | **Cloudflare Turnstile** | `CLOUDFLARE_TURNSTILE_SITE_KEY`, `CLOUDFLARE_TURNSTILE_SECRET_KEY` | Public Key + Origin Secret | `LoginPage.tsx` + `server/auth.ts` |
 | **Mail Gateway (SMTP / SES)** | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS` **or** `AWS_SES_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `EMAIL_FROM` | Origin Secrets | `server/mailer.ts` |
@@ -82,7 +82,7 @@ flowchart TB
 
     subgraph External["External Identity, Edge & Mail Platforms"]
         GitHub["GitHub OAuth 2.0 & Actions"]
-        CF["Cloudflare Worker Proxy (ORIGIN_URL) + Zero Trust Access (JWKS/OIDC) & Turnstile"]
+        CF["Cloudflare Pages Functions Proxy (ORIGIN_URL) + Zero Trust Access (JWKS/OIDC) & Turnstile"]
         SMTP["SMTP Relay (Nodemailer)"]
         SES["AWS SES v2 API"]
     end
@@ -104,14 +104,16 @@ flowchart TB
 ```text
 bolek-hris/
 ├── cloudflare/
-│   └── worker.ts              # Cloudflare Worker HTTPS proxy forwarding Cf-Access-* headers
+│   └── worker.ts              # Shared HTTPS proxy forwarding Cf-Access-* headers
+├── functions/
+│   └── _middleware.ts         # Cloudflare Pages API/auth proxy middleware
 ├── .github/workflows/
 │   ├── ci.yml                 # GitHub Actions CI (tsc --noEmit + vite build + node --check)
-│   └── deploy-cloudflare.yml  # Manual GitHub Actions deploy to Cloudflare Worker / Pages
+│   └── deploy-cloudflare.yml  # Manual GitHub Actions deploy of Worker + SPA assets
 ├── docs/
 │   ├── ARCHITECTURE.md        # SQLite schema, Hero/Footer, WebGL, Web Audio, Passkey, SSO & Email
 │   ├── BINDINGS_AND_SECRETS.md# Complete GitHub & Cloudflare bindings, OAuth callbacks & secrets matrix
-│   └── DEPLOYMENT.md          # GitHub OAuth, Cloudflare SSO/Worker/Pages, SMTP/AWS SES & Docker
+│   └── DEPLOYMENT.md          # GitHub OAuth, Cloudflare SSO/Pages, SMTP/AWS SES & Docker
 ├── public/
 │   ├── assets/gifs/           # Monochrome animated GIF89a assets (bolek-*.gif)
 │   ├── robots.txt             # Search & AI crawler directives
@@ -148,7 +150,7 @@ bolek-hris/
 │   └── main.tsx               # ErrorBoundary + BrowserRouter entrypoint
 ├── server.ts                  # Express 4 entrypoint (dev Vite middleware + prod static SPA)
 ├── Dockerfile                 # Multi-stage Node 22 Alpine container with /app/.data volume
-├── wrangler.toml              # Cloudflare Worker + Static Assets + Pages config & bindings map
+├── wrangler.toml              # Cloudflare Pages build and runtime configuration
 ├── ROBOT.md                   # Crawler, bot & automation policy
 ├── SECURITY.md                # Security controls & vulnerability reporting policy
 ├── CONTRIBUTING.md            # Development workflow & coding guidelines
@@ -160,9 +162,9 @@ bolek-hris/
 ## Quick Start
 
 ```bash
-npm install
+bun install
 cp .env.example .env
-npm run dev
+bun run dev
 ```
 
 Open `http://localhost:3000`. Visit `/login` on a clean database and click **Set up Workspace Passkey** (or sign in via GitHub, Cloudflare Zero Trust, or Email OTP) to claim the workspace admin account.

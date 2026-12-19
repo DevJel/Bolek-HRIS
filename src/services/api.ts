@@ -46,6 +46,11 @@ export interface PasskeyItem {
   lastUsedAt?: string;
 }
 
+export interface AssistantChatMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
 async function parseJsonSafe<T>(res: Response): Promise<T & { error?: string }> {
   let data: (T & { error?: string }) | null = null;
   try {
@@ -94,6 +99,20 @@ export async function fetchSession(): Promise<{ user: SessionUser | null; initia
     user: data.user ?? null,
     initialized: Boolean(data.initialized),
   };
+}
+
+export async function askAssistant(messages: AssistantChatMessage[]): Promise<string> {
+  const res = await fetch('/api/assistant/chat', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify({ messages }),
+  });
+  const data = await parseJsonSafe<{ response: string }>(res);
+  if (typeof data.response !== 'string' || !data.response.trim()) {
+    throw new Error('The assistant returned an invalid response. Please try again.');
+  }
+  return data.response;
 }
 
 export async function logoutSession(): Promise<void> {
