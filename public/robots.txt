@@ -45,4 +45,4 @@ Allow: /llms-full.txt
 Disallow: /api/
 Disallow: /auth/
 
-Sitemap: https://ais-pre-fjedhpqjn7a3t5vagwhatu-374514343546.asia-southeast1.run.app/sitemap.xml
+Sitemap: https://bolek-hris.pages.dev/sitemap.xml
