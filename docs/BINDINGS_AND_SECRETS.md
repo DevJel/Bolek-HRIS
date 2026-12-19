@@ -79,7 +79,7 @@ Configure under **GitHub Repository -> Settings -> Secrets and variables -> Acti
 | `ORIGIN_URL` | **Encrypted Pages Function Secret** (`context.env.ORIGIN_URL`) | Pages | **Yes** (for API/auth proxy) | Upstream HTTPS origin running `server.ts`; synchronized from the GitHub Actions secret `CLOUDFLARE_ORIGIN_URL`. |
 | `AI` | **Workers AI binding** (`context.env.AI`) | Pages | For app-help assistant | Cloudflare Workers AI inference. Add a Workers AI binding named `AI` in the Pages project settings; no API key or model secret is required. |
 
-The app-help endpoint is available only to signed-in users and forwards only the chat conversation to Workers AI. It does not retrieve or send HR records. After adding or changing the `AI` binding in **Workers & Pages -> bolek-hris -> Settings -> Functions -> Bindings**, redeploy the Pages project.
+The app-help endpoint is available only to signed-in users and forwards only the chat conversation to Workers AI. It does not retrieve or send HR records. Pages Functions require the `AI` binding to be configured in the Cloudflare dashboard (not in `wrangler.toml`): open **Workers & Pages -> bolek-hris -> Settings**, choose the **Production** or **Preview** environment, then select **Bindings -> Add -> Workers AI** and set the variable name to `AI`. Configure the binding in each environment you deploy, then redeploy Pages.
 
 **Forwarded Edge Headers in `cloudflare/worker.ts`**:
 - `x-forwarded-host` -> incoming host (keeps GitHub OAuth `redirect_uri`, Cloudflare OIDC `redirect_uri`, and WebAuthn `rpID` aligned to your public domain)

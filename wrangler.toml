@@ -3,7 +3,8 @@
 # ==============================================================================
 # Architecture:
 #   1. Cloudflare Pages serves the built SPA from `dist/`.
-#   2. `functions/_middleware.ts` proxies `/api/*` and `/auth/*` to the Node origin.
+#   2. `functions/_middleware.ts` proxies API/auth requests to the Node origin,
+#      except `/api/assistant/chat`, which is handled by a Pages Function.
 #   3. Forwarded Access headers, cookies, and original host/proto preserve auth
 #      callbacks and WebAuthn origins.
 #
@@ -18,6 +19,7 @@ pages_build_output_dir = "./dist"
 # ------------------------------------------------------------------------------
 # Required Pages Function secret, synchronized from the GitHub Actions
 # `CLOUDFLARE_ORIGIN_URL` secret by deploy-cloudflare.yml.
+# The Workers AI binding `AI` must be added from the Pages dashboard separately.
 # ------------------------------------------------------------------------------
 
 # ------------------------------------------------------------------------------

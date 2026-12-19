@@ -82,9 +82,12 @@ CLOUDFLARE_ACCESS_AUD=<application-audience-tag>
 ### Option D: Cloudflare Workers AI app-help assistant
 The authenticated app includes a floating assistant for general navigation and feature questions. It cannot access HR records or company-specific policies; users are advised not to enter personal, employee, or payroll information.
 
-1. In **Cloudflare Dashboard -> Workers & Pages -> bolek-hris -> Settings -> Functions -> Bindings**, add a **Workers AI** binding named `AI`.
-2. Save the binding and redeploy Pages. No AI API token or client-side secret is needed; the Pages Function uses the Workers AI model configured in the code.
-3. Ensure the Pages project has the required encrypted `ORIGIN_URL` secret so the assistant can verify the current session against the Node origin.
+1. In **Cloudflare Dashboard -> Workers & Pages -> bolek-hris -> Settings**, select the **Production** environment, then **Bindings -> Add -> Workers AI**. Set the variable name to `AI`.
+2. Repeat for **Preview** if preview deployments need the assistant; Pages production and preview bindings are configured separately.
+3. Save the binding and redeploy Pages. No AI API token or client-side secret is needed; the Pages Function uses the Workers AI model configured in the code.
+4. Ensure the Pages project has the required encrypted `ORIGIN_URL` secret so the assistant can verify the current session against the Node origin.
+
+For a complete, copy-ready setup request to use with a Cloudflare AI/dashboard agent, see [`CLOUDFLARE_AI_BINDINGS_PROMPT.md`](./CLOUDFLARE_AI_BINDINGS_PROMPT.md).
 
 ---
 
