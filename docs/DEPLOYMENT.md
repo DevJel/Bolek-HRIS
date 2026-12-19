@@ -79,6 +79,13 @@ CLOUDFLARE_ACCESS_AUD=<application-audience-tag>
    CLOUDFLARE_ACCESS_CLIENT_SECRET=<oidc-client-secret>
    ```
 
+### Option D: Cloudflare Workers AI app-help assistant
+The authenticated app includes a floating assistant for general navigation and feature questions. It cannot access HR records or company-specific policies; users are advised not to enter personal, employee, or payroll information.
+
+1. In **Cloudflare Dashboard -> Workers & Pages -> bolek-hris -> Settings -> Functions -> Bindings**, add a **Workers AI** binding named `AI`.
+2. Save the binding and redeploy Pages. No AI API token or client-side secret is needed; the Pages Function uses the Workers AI model configured in the code.
+3. Ensure the Pages project has the required encrypted `ORIGIN_URL` secret so the assistant can verify the current session against the Node origin.
+
 ---
 
 ## 4. Transactional Email Gateway (SMTP & AWS SES v2)
@@ -128,6 +135,6 @@ bun install --frozen-lockfile
 bun run build
 npx wrangler pages deploy dist --project-name=bolek-hris
 ```
-The GitHub Actions workflow syncs `CLOUDFLARE_ORIGIN_URL` as the encrypted Pages Function secret `ORIGIN_URL`. `functions/_middleware.ts` proxies `/api/*` and `/auth/*` to the Node origin; Pages serves the SPA from `dist/`.
+The GitHub Actions workflow syncs `CLOUDFLARE_ORIGIN_URL` as the encrypted Pages Function secret `ORIGIN_URL`. `functions/_middleware.ts` proxies `/api/*` (except `/api/assistant/chat`) and `/auth/*` to the Node origin; the Pages Function handles the authenticated assistant endpoint, and Pages serves the SPA from `dist/`.
 
 `cloudflare/worker.ts` enforces HTTPS, forwards `Cf-Access-Jwt-Assertion`, `CF_Authorization`, `x-forwarded-host`, and `x-forwarded-proto`, and attaches HTTP security headers while keeping `HttpOnly` session cookies and WebAuthn origins same-origin. The Node origin must remain separately deployed with persistent SQLite storage; Cloudflare Pages does not host the current Express/SQLite backend.

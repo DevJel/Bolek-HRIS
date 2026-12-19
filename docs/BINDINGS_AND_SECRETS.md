@@ -77,6 +77,9 @@ Configure under **GitHub Repository -> Settings -> Secrets and variables -> Acti
 | Binding / Key | Type | Target | Required? | Purpose |
 | :--- | :--- | :--- | :--- | :--- |
 | `ORIGIN_URL` | **Encrypted Pages Function Secret** (`context.env.ORIGIN_URL`) | Pages | **Yes** (for API/auth proxy) | Upstream HTTPS origin running `server.ts`; synchronized from the GitHub Actions secret `CLOUDFLARE_ORIGIN_URL`. |
+| `AI` | **Workers AI binding** (`context.env.AI`) | Pages | For app-help assistant | Cloudflare Workers AI inference. Add a Workers AI binding named `AI` in the Pages project settings; no API key or model secret is required. |
+
+The app-help endpoint is available only to signed-in users and forwards only the chat conversation to Workers AI. It does not retrieve or send HR records. After adding or changing the `AI` binding in **Workers & Pages -> bolek-hris -> Settings -> Functions -> Bindings**, redeploy the Pages project.
 
 **Forwarded Edge Headers in `cloudflare/worker.ts`**:
 - `x-forwarded-host` -> incoming host (keeps GitHub OAuth `redirect_uri`, Cloudflare OIDC `redirect_uri`, and WebAuthn `rpID` aligned to your public domain)
@@ -92,7 +95,7 @@ Configure under **GitHub Repository -> Settings -> Secrets and variables -> Acti
 
 ### 3.2 Pages Static Assets and API Routing
 
-The deploy workflow builds `dist/` and deploys it to the `bolek-hris` Pages project. Pages serves the SPA and `functions/_middleware.ts` proxies `/api/*` and `/auth/*` to the HTTPS Node origin in `ORIGIN_URL`. This keeps frontend, API, authentication callbacks, and cookies on the same origin. The existing Express/SQLite backend must still run on a separate Node.js host with persistent storage.
+The deploy workflow builds `dist/` and deploys it to the `bolek-hris` Pages project. Pages serves the SPA and `functions/_middleware.ts` proxies `/api/*` (except `/api/assistant/chat`) and `/auth/*` to the HTTPS Node origin in `ORIGIN_URL`. The Pages Function handles the assistant endpoint after checking the Node origin's session endpoint. This keeps frontend, API, authentication callbacks, and cookies on the same origin. The existing Express/SQLite backend must still run on a separate Node.js host with persistent storage.
 
 ---
 

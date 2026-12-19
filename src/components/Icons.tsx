@@ -94,7 +94,8 @@ export type UiIconName =
   | 'alert'
   | 'loader'
   | 'checkCircle'
-  | 'edit';
+  | 'edit'
+  | 'chat';
 
 export function UiIcon({
   name,
@@ -130,6 +131,12 @@ export function UiIcon({
       return (
         <UniformSvg size={size} color={color}>
           <path d="M6 6l12 12M18 6L6 18" />
+        </UniformSvg>
+      );
+    case 'chat':
+      return (
+        <UniformSvg size={size} color={color}>
+          <path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H8l-4 2v-5.5a7.5 7.5 0 1 1 16-4Z" />
         </UniformSvg>
       );
     case 'users':
