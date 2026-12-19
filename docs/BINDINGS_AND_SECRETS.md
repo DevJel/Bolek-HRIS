@@ -38,8 +38,8 @@ Configure under **GitHub -> Settings -> Developer settings -> OAuth Apps -> New 
 | **Application name** | `Bolek HRIS` | Shown on the GitHub consent screen |
 | **Homepage URL** | `https://<your-public-domain>` | Must match `APP_URL` |
 | **Authorization callback URL (Prod)** | `https://hr.yourdomain.com/auth/callback` | Also supports trailing slash `/auth/callback/` |
-| **Authorization callback URL (AI Studio Shared)** | `https://ais-pre-fjedhpqjn7a3t5vagwhatu-374514343546.asia-southeast1.run.app/auth/callback` | Shared preview origin |
-| **Authorization callback URL (AI Studio Dev)** | `https://ais-dev-fjedhpqjn7a3t5vagwhatu-374514343546.asia-southeast1.run.app/auth/callback` | Development origin |
+| **Authorization callback URL (AI Studio Shared)** | `https://bolek-hris.pages.dev/auth/callback` | Shared preview origin |
+| **Authorization callback URL (AI Studio Dev)** | `https://bolek-hris.pages.dev/auth/callback` | Development origin |
 | **OAuth Scopes Requested** | `read:user user:email` | Requested automatically by `/api/auth/github/url` |
 
 **Backend Secret Bindings (`server/auth.ts`)**:
