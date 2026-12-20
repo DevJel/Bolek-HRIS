@@ -1,0 +1,16 @@
+name = "bolek-hris-api"
+main = "src/index.ts"
+compatibility_date = "2026-12-20"
+compatibility_flags = ["nodejs_compat"]
+
+[[durable_objects.bindings]]
+name = "HRIS_DB"
+class_name = "WorkspaceDatabase"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["WorkspaceDatabase"]
+
+[vars]
+# Set ALLOWED_ORIGIN to the Pages production URL after origin validation is added.
+ALLOWED_ORIGIN = "https://bolek-hris.pages.dev"
