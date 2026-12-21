@@ -1,7 +1,6 @@
-import { SendEmailCommand, SESv2Client } from '@aws-sdk/client-sesv2';
 import nodemailer from 'nodemailer';
 
-export type MailTransportKind = 'aws-ses' | 'smtp';
+export type MailTransportKind = 'smtp';
 
 export interface EmailDispatchPayload {
   to: string;
@@ -32,91 +31,44 @@ export class MailNotConfiguredError extends Error {
 }
 
 export function getMailStatus(): MailStatus {
-  const sesConfigured = Boolean(
-    process.env.AWS_SES_REGION &&
-      process.env.AWS_ACCESS_KEY_ID &&
-      process.env.AWS_SECRET_ACCESS_KEY,
-  );
-  const smtpConfigured = Boolean(
-    process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS,
-  );
-  const activeTransport: MailTransportKind | null = smtpConfigured
-    ? 'smtp'
-    : sesConfigured
-      ? 'aws-ses'
-      : null;
-
+  const smtpHost = process.env.SES_SMTP_HOST || process.env.SMTP_HOST;
+  const smtpUser = process.env.SES_SMTP_USERNAME || process.env.SMTP_USER;
+  const smtpPass = process.env.SES_SMTP_PASSWORD || process.env.SMTP_PASS;
+  const smtpConfigured = Boolean(smtpHost && smtpUser && smtpPass);
   return {
-    configured: Boolean(activeTransport),
-    sesConfigured,
+    configured: smtpConfigured,
+    sesConfigured: false,
     smtpConfigured,
-    activeTransport,
-    fromAddress: process.env.EMAIL_FROM || 'Bolek HRIS <no-reply@bolekhris.io>',
+    activeTransport: smtpConfigured ? 'smtp' : null,
+    fromAddress: process.env.EMAIL_FROM || 'Bolek HRIS <hello@work.jelvan.pro>',
   };
 }
 
 export async function dispatchEmail(payload: EmailDispatchPayload): Promise<EmailDispatchResult> {
   const status = getMailStatus();
-  const from = status.fromAddress;
+  if (!status.smtpConfigured) throw new MailNotConfiguredError();
 
-  if (status.smtpConfigured) {
-    const port = Number(process.env.SMTP_PORT || 587);
-    const secure = process.env.SMTP_SECURE === 'true' || port === 465;
-    const transporter = nodemailer.createTransport({
-      host: process.env.SMTP_HOST,
-      port,
-      secure,
-      auth: {
-        user: process.env.SMTP_USER!,
-        pass: process.env.SMTP_PASS!,
-      },
-      connectionTimeout: 10000,
-      greetingTimeout: 10000,
-    });
-    const info = await transporter.sendMail({
-      from,
-      to: payload.to,
-      subject: payload.subject,
-      text: payload.text,
-      html: payload.html,
-    });
-    return {
-      sent: true,
-      transport: 'smtp',
-      messageId: info.messageId,
-    };
-  }
-
-  if (status.sesConfigured) {
-    const client = new SESv2Client({
-      region: process.env.AWS_SES_REGION,
-      credentials: {
-        accessKeyId: process.env.AWS_ACCESS_KEY_ID!,
-        secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY!,
-      },
-    });
-    const command = new SendEmailCommand({
-      FromEmailAddress: from,
-      Destination: { ToAddresses: [payload.to] },
-      Content: {
-        Simple: {
-          Subject: { Data: payload.subject, Charset: 'UTF-8' },
-          Body: {
-            Text: { Data: payload.text, Charset: 'UTF-8' },
-            Html: { Data: payload.html, Charset: 'UTF-8' },
-          },
-        },
-      },
-    });
-    const res = await client.send(command);
-    return {
-      sent: true,
-      transport: 'aws-ses',
-      messageId: res.MessageId,
-    };
-  }
-
-  throw new MailNotConfiguredError();
+  const port = Number(process.env.SES_SMTP_PORT || process.env.SMTP_PORT || 587);
+  const secure = port === 465 || port === 2465 || process.env.SMTP_SECURE === 'true';
+  const transporter = nodemailer.createTransport({
+    host: process.env.SES_SMTP_HOST || process.env.SMTP_HOST,
+    port,
+    secure,
+    auth: {
+      user: process.env.SES_SMTP_USERNAME || process.env.SMTP_USER!,
+      pass: process.env.SES_SMTP_PASSWORD || process.env.SMTP_PASS!,
+    },
+    connectionTimeout: 10000,
+    greetingTimeout: 10000,
+  });
+  const info = await transporter.sendMail({
+    from: status.fromAddress,
+    to: payload.to,
+    subject: payload.subject,
+    text: payload.text,
+    html: payload.html,
+  });
+  return { sent: true, transport: 'smtp', messageId: info.messageId };
 }
 
 function escapeHtml(value: string): string {
