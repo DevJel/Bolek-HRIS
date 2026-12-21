@@ -5,14 +5,19 @@ interface D1Statement {
   all<T = Record<string, unknown>>(): Promise<{ results: T[] }>;
 }
 interface D1Database { prepare(sql: string): D1Statement; batch(statements: D1Statement[]): Promise<unknown[]> }
+import { sendSmtpEmail } from '../_shared/smtp';
+
 interface Env {
   HRIS_DB: D1Database;
   DEMO_PASSWORD?: string;
   SESSION_SECRET?: string;
-  AWS_SES_REGION?: string;
-  AWS_ACCESS_KEY_ID?: string;
-  AWS_SECRET_ACCESS_KEY?: string;
+  SES_SMTP_HOST?: string;
+  SES_SMTP_PORT?: string;
+  SES_SMTP_REGION?: string;
+  SES_SMTP_USERNAME?: string;
+  SES_SMTP_PASSWORD?: string;
   EMAIL_FROM?: string;
+  EMAIL_FROM_NAME?: string;
 }
 interface PagesContext { request: Request; env: Env; params: Record<string, string>; }
 interface DemoUser {
@@ -49,9 +54,6 @@ async function hmac(keyText: string, value: string): Promise<Uint8Array> {
 }
 async function sha256(value: string): Promise<string> {
   return b64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))));
-}
-async function sha256Hex(value: string): Promise<string> {
-  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))), b => b.toString(16).padStart(2, '0')).join('');
 }
 function initials(name: string): string {
   return name.trim().split(/\s+/).slice(0, 2).map(x => x[0] || '').join('').toUpperCase() || 'BH';
@@ -95,44 +97,12 @@ async function verifyPassword(input: string, expected: string): Promise<boolean>
 function escapeHtml(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
-async function sendSesEmail(env: Env, to: string, subject: string, textBody: string, htmlBody: string): Promise<void> {
-  const region = env.AWS_SES_REGION || '';
-  const access = env.AWS_ACCESS_KEY_ID || '';
-  const secret = env.AWS_SECRET_ACCESS_KEY || '';
-  const from = env.EMAIL_FROM || '';
-  if (!region || !access || !secret || !from) throw new Error('SES_NOT_CONFIGURED');
-  const host = `email.${region}.amazonaws.com`;
-  const url = `https://${host}/v2/email/outbound-emails`;
-  const body = JSON.stringify({
-    FromEmailAddress: from,
-    Destination: { ToAddresses: [to] },
-    Content: { Simple: { Subject: { Data: subject, Charset: 'UTF-8' }, Body: { Text: { Data: textBody, Charset: 'UTF-8' }, Html: { Data: htmlBody, Charset: 'UTF-8' } } } }
-  });
-  const encoder = new TextEncoder();
-  const now = new Date();
-  const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, '');
-  const dateStamp = amzDate.slice(0, 8);
-  const payloadHash = await sha256Hex(body);
-  const canonicalHeaders = `host:${host}\nx-amz-content-sha256:${payloadHash}\nx-amz-date:${amzDate}\n`;
-  const signedHeaders = 'host;x-amz-content-sha256;x-amz-date';
-  const canonicalRequest = `POST\n/v2/email/outbound-emails\n\n${canonicalHeaders}\n${signedHeaders}\n${payloadHash}`;
-  const scope = `${dateStamp}/${region}/ses/aws4_request`;
-  const stringToSign = `AWS4-HMAC-SHA256\n${amzDate}\n${scope}\n${await sha256(canonicalRequest)}`;
-  const kDate = await hmacBytes(encoder.encode('AWS4' + secret), dateStamp);
-  const kRegion = await hmacBytes(kDate, region);
-  const kService = await hmacBytes(kRegion, 'ses');
-  const kSigning = await hmacBytes(kService, 'aws4_request');
-  const signature = b64url(await hmacBytes(kSigning, stringToSign));
-  const authorization = `AWS4-HMAC-SHA256 Credential=${access}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
-  const response = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-amz-date': amzDate, 'x-amz-content-sha256': payloadHash, authorization }, body });
-  if (!response.ok) throw new Error(`SES_SEND_FAILED_${response.status}`);
-}
 async function sendOtp(env: Env, to: string, code: string, name: string): Promise<void> {
   const safeName = escapeHtml(name);
   const subject = 'Your Bolek HRIS demo verification code';
   const textBody = `Hello ${name},\n\nYour Bolek HRIS demo sign-in code is ${code}. It expires in 10 minutes. If you did not request this code, you can ignore this email.\n\nBolek HRIS Security`;
   const htmlBody = `<!doctype html><html><body style="margin:0;background:#f4f5f7;padding:32px 12px;font-family:Arial,sans-serif;color:#374151"><table role="presentation" style="max-width:540px;margin:auto;background:#fff;border:1px solid #e5e7eb;border-radius:20px;padding:32px;width:100%"><tr><td><div style="font-size:13px;font-weight:700;letter-spacing:.08em;color:#667085">BOLEK HRIS · DEMO ACCESS</div><h2 style="font-size:22px;margin:22px 0 8px">Verify your sign-in</h2><p>Hello ${safeName}, use this one-time code to access the Bolek HRIS demo.</p><div style="font-size:32px;font-weight:800;letter-spacing:10px;background:#f7f8fa;border:1px solid #e5e7eb;border-radius:14px;padding:18px;text-align:center">${code}</div><p style="color:#667085;font-size:13px">This code expires in 10 minutes and can only be used once.</p><hr style="border:0;border-top:1px solid #eee;margin:24px 0"><p style="font-size:12px;color:#98a2b3">If you did not request this code, ignore this message. Bolek HRIS Security</p></td></tr></table></body></html>`;
-  await sendSesEmail(env, to, subject, textBody, htmlBody);
+  await sendSmtpEmail(env, to, subject, textBody, htmlBody);
 }
 async function sendLoginNotice(env: Env, to: string, name: string): Promise<void> {
   const subject = 'Bolek HRIS demo sign-in successful';
@@ -170,7 +140,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     return json({ status: 'ok', service: 'bolek-hris-pages-functions', database: 'D1', tables: row?.count ?? 0 });
   }
   if (request.method === 'GET' && path === '/api/auth/providers') {
-    return json({ initialized: true, githubEnabled: false, ssoEnabled: false, ssoRedirectUrlAvailable: false, emailOtpEnabled: Boolean(env.AWS_SES_REGION && env.AWS_ACCESS_KEY_ID && env.AWS_SECRET_ACCESS_KEY), turnstileSiteKey: null });
+    return json({ initialized: true, githubEnabled: false, ssoEnabled: false, ssoRedirectUrlAvailable: false, emailOtpEnabled: Boolean(env.SES_SMTP_HOST && env.SES_SMTP_USERNAME && env.SES_SMTP_PASSWORD), turnstileSiteKey: null });
   }
   if (request.method === 'GET' && path === '/api/auth/session') {
     const user = await readSession(request, env);
@@ -204,7 +174,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       return json({ sent: true, challengeId, expiresInSeconds: 600 });
     } catch (error) {
       await env.HRIS_DB.prepare('DELETE FROM auth_challenges WHERE token = ?').bind(`demo-otp:${challengeId}`).run();
-      const message = error instanceof Error && error.message === 'SES_NOT_CONFIGURED' ? 'Demo email delivery is not configured. Add the AWS SES secrets to the Pages project.' : 'Unable to send the demo verification code. Please try again.';
+      const message = error instanceof Error && error.message === 'SMTP_NOT_CONFIGURED' ? 'Demo email delivery is not configured. Add the SES SMTP secrets to the Pages project.' : 'Unable to send the demo verification code. Please try again.';
       return json({ error: message }, 503);
     }
   }
