@@ -40,9 +40,12 @@ function fromB64url(s: string): Uint8Array {
   const raw = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - s.length % 4) % 4));
   return Uint8Array.from(raw, c => c.charCodeAt(0));
 }
-async function hmac(keyText: string, value: string): Promise<Uint8Array> {
-  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(keyText), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+async function hmacBytes(keyBytes: Uint8Array, value: string): Promise<Uint8Array> {
+  const key = await crypto.subtle.importKey('raw', keyBytes, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   return new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(value)));
+}
+async function hmac(keyText: string, value: string): Promise<Uint8Array> {
+  return hmacBytes(new TextEncoder().encode(keyText), value);
 }
 async function sha256(value: string): Promise<string> {
   return b64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))));
@@ -68,10 +71,8 @@ async function readSession(request: Request, env: Env): Promise<DemoUser | null>
   const expected = b64url(await hmac(env.SESSION_SECRET, payload));
   if (sig.length !== expected.length) return null;
   const a = new TextEncoder().encode(sig), b = new TextEncoder().encode(expected);
-  if (!crypto.subtle.timingSafeEqual) {
-    let diff = 0; for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
-    if (diff !== 0) return null;
-  } else if (!crypto.subtle.timingSafeEqual(a, b)) return null;
+  let signatureDiff = 0; for (let i = 0; i < a.length; i++) signatureDiff |= a[i] ^ b[i];
+  if (signatureDiff !== 0) return null;
   try {
     const user = JSON.parse(new TextDecoder().decode(fromB64url(payload))) as DemoUser;
     if (user.email !== ACCOUNT || user.isAdmin !== false || user.role !== 'Demo User') return null;
@@ -114,13 +115,13 @@ async function sendSesEmail(env: Env, to: string, subject: string, textBody: str
   const canonicalRequest = `POST\n/v2/email/outbound-emails\n\n${canonicalHeaders}\n${signedHeaders}\n${payloadHash}`;
   const scope = `${dateStamp}/${region}/ses/aws4_request`;
   const stringToSign = `AWS4-HMAC-SHA256\n${amzDate}\n${scope}\n${await sha256(canonicalRequest)}`;
-  const kDate = await hmac('AWS4' + secret, dateStamp);
-  const kRegion = await hmac(b64url(kDate), region);
-  const kService = await hmac(b64url(kRegion), 'ses');
-  const kSigning = await hmac(b64url(kService), 'aws4_request');
-  const signature = b64url(await hmac(b64url(kSigning), stringToSign));
+  const kDate = await hmacBytes(encoder.encode('AWS4' + secret), dateStamp);
+  const kRegion = await hmacBytes(kDate, region);
+  const kService = await hmacBytes(kRegion, 'ses');
+  const kSigning = await hmacBytes(kService, 'aws4_request');
+  const signature = b64url(await hmacBytes(kSigning, stringToSign));
   const authorization = `AWS4-HMAC-SHA256 Credential=${access}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
-  const response = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', host, 'x-amz-date': amzDate, 'x-amz-content-sha256': payloadHash, authorization }, body });
+  const response = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-amz-date': amzDate, 'x-amz-content-sha256': payloadHash, authorization }, body });
   if (!response.ok) throw new Error(`SES_SEND_FAILED_${response.status}`);
 }
 async function sendOtp(env: Env, to: string, code: string, name: string): Promise<void> {
