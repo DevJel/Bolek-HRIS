@@ -861,7 +861,6 @@ export function registerAuthRoutes(app: Express): void {
     const name = typeof req.body?.name === 'string' ? req.body.name.trim().slice(0, 120) : '';
     const organization = typeof req.body?.organization === 'string' ? req.body.organization.trim().slice(0, 120) : '';
     const destinationEmail = typeof req.body?.destinationEmail === 'string' ? req.body.destinationEmail.trim().toLowerCase() : '';
-    const turnstileToken = typeof req.body?.turnstileToken === 'string' ? req.body.turnstileToken : undefined;
     const configuredPassword = process.env.DEMO_PASSWORD || '';
 
     if (accountEmail !== 'app@demo.jelvan.pro' || !configuredPassword || password.length > 256 ||
