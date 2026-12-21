@@ -58,13 +58,13 @@ export class SmtpClient {
     if(!this.options.implicitTls) { await this.command('STARTTLS',[220],'STARTTLS'); this.detach(); const secure=this.socket.startTls(); this.attach(secure); await this.command(`EHLO ${this.options.hostname}`,[250],'EHLO over TLS'); }
   }
   async login(username:string,password:string) { await this.command('AUTH LOGIN',[334],'AUTH LOGIN'); await this.command(b64(username),[334],'SMTP username'); await this.command(b64(password),[235],'SMTP authentication'); }
-  async sendMessage(from:string,to:string[],subject:string,text:string,html:string) {
+  async sendMessage(from:string,to:string[],subject:string,text:string,html:string,fromName:string) {
     await this.command(`MAIL FROM:<${from}>`,[250],'MAIL FROM');
     for(const recipient of to) await this.command(`RCPT TO:<${recipient}>`,[250,251],'RCPT TO');
     await this.command('DATA',[354],'DATA');
     const boundary=`----bolek-hris-${crypto.randomUUID()}`;
     const raw=[
-      `From: ${header('Bolek HRIS')} <${from}>`,`To: ${to.join(', ')}`,`Subject: ${header(subject)}`,
+      `From: ${header(fromName || 'Bolek HRIS')} <${from}>`,`To: ${to.join(', ')}`,`Subject: ${header(subject)}`,
       `Message-ID: <${crypto.randomUUID()}@bolek-hris>`,`Date: ${new Date().toUTCString()}`,'MIME-Version: 1.0',
       'X-Mailer: Bolek HRIS','Content-Type: multipart/alternative; boundary="'+boundary+'"','',
       '--'+boundary,'Content-Type: text/plain; charset=UTF-8','Content-Transfer-Encoding: 8bit','',text,'',
@@ -88,6 +88,6 @@ export async function sendSmtpEmail(env: {
   if(![465,587,2465,2587].includes(port)) throw new Error('SMTP_PORT_UNSUPPORTED');
   if(!/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]{2,}$/.test(from)) throw new Error('SMTP_SENDER_INVALID');
   const client=new SmtpClient({hostname:host,port,implicitTls:port===465||port===2465});
-  try { await client.connect(); await client.login(username,password); await client.sendMessage(from,[to],subject,text,html); await client.quit(); }
+  try { await client.connect(); await client.login(username,password); await client.sendMessage(from,[to],subject,text,html,(env.EMAIL_FROM_NAME||'Bolek HRIS').trim()); await client.quit(); }
   catch(error) { await client.close(); throw error; }
 }
