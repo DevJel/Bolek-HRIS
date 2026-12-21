@@ -46,7 +46,8 @@ function fromB64url(s: string): Uint8Array {
   return Uint8Array.from(raw, c => c.charCodeAt(0));
 }
 async function hmacBytes(keyBytes: Uint8Array, value: string): Promise<Uint8Array> {
-  const key = await crypto.subtle.importKey('raw', keyBytes, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const rawKey = new Uint8Array(keyBytes).buffer as ArrayBuffer;
+  const key = await crypto.subtle.importKey('raw', rawKey, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   return new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(value)));
 }
 async function hmac(keyText: string, value: string): Promise<Uint8Array> {
@@ -108,7 +109,7 @@ async function sendLoginNotice(env: Env, to: string, name: string): Promise<void
   const subject = 'Bolek HRIS demo sign-in successful';
   const textBody = `Hello ${name}, your Bolek HRIS demo session has been verified. This is a restricted demo account and does not have administrator access.`;
   const htmlBody = `<div style="font-family:Arial,sans-serif;max-width:540px;margin:auto;padding:28px;color:#374151"><h2>Bolek HRIS</h2><h3>Demo sign-in successful</h3><p>Hello ${escapeHtml(name)}, your demo session has been verified.</p><p>This is a restricted demo account and does not have administrator access.</p></div>`;
-  await sendSesEmail(env, to, subject, textBody, htmlBody);
+  await sendSmtpEmail(env, to, subject, textBody, htmlBody);
 }
 async function saveChallenge(db: D1Database, token: string, kind: string, payload: unknown, expiresAt: number): Promise<void> {
   await db.prepare('INSERT OR REPLACE INTO auth_challenges (token, kind, payload, expires_at) VALUES (?, ?, ?, ?)')
