@@ -9,6 +9,8 @@ import {
   isPasskeySupported,
   loginWithCloudflare,
   registerPasskey,
+  requestDemoOtp,
+  verifyDemoOtp,
   requestEmailOtp,
   signInWithPasskey,
   verifyEmailOtp,
@@ -39,7 +41,7 @@ declare global {
   }
 }
 
-type LoadingAction = 'github' | 'sso' | 'passkey' | 'setup' | 'otp-send' | 'otp-verify' | null;
+type LoadingAction = 'github' | 'sso' | 'passkey' | 'setup' | 'otp-send' | 'otp-verify' | 'demo-send' | 'demo-verify' | null;
 
 interface LoginPageProps {
   sound: boolean;
@@ -63,6 +65,13 @@ export function LoginPage({ sound, onAuthenticated, onNotice }: LoginPageProps) 
   const [ownerName, setOwnerName] = useState<string>('');
   const [ownerLabel, setOwnerLabel] = useState<string>('Work Device');
   const [code, setCode] = useState<string>('');
+  const [demoName, setDemoName] = useState('');
+  const [demoOrganization, setDemoOrganization] = useState('');
+  const [demoDestinationEmail, setDemoDestinationEmail] = useState('');
+  const [demoPassword, setDemoPassword] = useState('');
+  const [demoChallengeId, setDemoChallengeId] = useState('');
+  const [demoCode, setDemoCode] = useState('');
+  const [demoStep, setDemoStep] = useState<'credentials' | 'code'>('credentials');
   const [step, setStep] = useState<'email' | 'code' | 'setup' | 'confirmed'>('email');
   const [loadingAction, setLoadingAction] = useState<LoadingAction>(null);
   const [confirmedUser, setConfirmedUser] = useState<SessionUser | null>(null);
@@ -329,6 +338,57 @@ export function LoginPage({ sound, onAuthenticated, onNotice }: LoginPageProps) 
     }
   }
 
+  async function handleDemoRequestCode(ev: FormEvent<HTMLFormElement>) {
+    ev.preventDefault();
+    if (!turnstileToken) {
+      setErrorMsg('Complete the security check before requesting a demo code.');
+      playRejectSound(sound);
+      return;
+    }
+    setErrorMsg('');
+    setLoadingAction('demo-send');
+    try {
+      const result = await requestDemoOtp({
+        name: demoName.trim(),
+        organization: demoOrganization.trim(),
+        destinationEmail: demoDestinationEmail.trim().toLowerCase(),
+        password: demoPassword,
+        turnstileToken,
+      });
+      setDemoChallengeId(result.challengeId);
+      setDemoStep('code');
+      setDemoCode('');
+      playNoticeSound(sound);
+      onNotice(`Demo verification code sent to ${demoDestinationEmail.trim()}.`);
+    } catch (err) {
+      playRejectSound(sound);
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to request demo verification code.');
+    } finally {
+      setLoadingAction(null);
+      resetTurnstile();
+    }
+  }
+
+  async function handleDemoVerifyCode(ev: FormEvent<HTMLFormElement>) {
+    ev.preventDefault();
+    if (!/^\\d{6}$/.test(demoCode)) {
+      setErrorMsg('Enter the six-digit demo verification code.');
+      playRejectSound(sound);
+      return;
+    }
+    setErrorMsg('');
+    setLoadingAction('demo-verify');
+    try {
+      const user = await verifyDemoOtp(demoChallengeId, demoCode);
+      finishSignIn(user);
+    } catch (err) {
+      playRejectSound(sound);
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to verify demo code.');
+    } finally {
+      setLoadingAction(null);
+    }
+  }
+
   const activeVisual =
     step === 'confirmed'
       ? '/assets/gifs/bolek-confirm.gif'
@@ -467,6 +527,51 @@ export function LoginPage({ sound, onAuthenticated, onNotice }: LoginPageProps) 
           </form>
         ) : (
           <>
+            <section className="rounded-2xl border border-[#DDE2E8] bg-[#F8FAFC] p-4 space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-semibold text-[#26323F]">Demo account</p>
+                  <p className="text-xs text-[var(--muted)]">Secure access with a one-time email code</p>
+                </div>
+                <span className="rounded-full border border-[#DDE2E8] bg-white px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-[#64748B]">Demo</span>
+              </div>
+              {demoStep === 'credentials' ? (
+                <form onSubmit={handleDemoRequestCode} noValidate className="space-y-2.5">
+                  <label className="block text-xs font-semibold text-[var(--muted)]">Demo account
+                    <input value="app@demo.jelvan.pro" readOnly className="field mt-1.5 bg-[#F1F3F5]" />
+                  </label>
+                  <label className="block text-xs font-semibold text-[var(--muted)]">Full name
+                    <input required value={demoName} onChange={(ev) => setDemoName(ev.target.value)} placeholder="Your full name" className="field mt-1.5" />
+                  </label>
+                  <label className="block text-xs font-semibold text-[var(--muted)]">Organization
+                    <input required value={demoOrganization} onChange={(ev) => setDemoOrganization(ev.target.value)} placeholder="Company or organization" className="field mt-1.5" />
+                  </label>
+                  <label className="block text-xs font-semibold text-[var(--muted)]">Email address for OTP
+                    <input type="email" required value={demoDestinationEmail} onChange={(ev) => setDemoDestinationEmail(ev.target.value)} placeholder="you@example.com" className="field mt-1.5" />
+                  </label>
+                  <label className="block text-xs font-semibold text-[var(--muted)]">Demo password
+                    <input type="password" required autoComplete="current-password" value={demoPassword} onChange={(ev) => setDemoPassword(ev.target.value)} placeholder="Enter demo password" className="field mt-1.5" />
+                  </label>
+                  <div ref={turnstileRef} className="flex justify-center py-1" />
+                  <button type="submit" disabled={busy} aria-busy={loadingAction === 'demo-send'} data-sound-handled="true" className="btn-primary w-full">
+                    {loadingAction === 'demo-send' ? 'Sending verification code…' : 'Continue with Demo Account'}
+                  </button>
+                </form>
+              ) : (
+                <form onSubmit={handleDemoVerifyCode} noValidate className="space-y-3">
+                  <p className="text-xs text-[var(--muted)]">Enter the six-digit code sent to <strong>{demoDestinationEmail}</strong>.</p>
+                  <input type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={demoCode} onChange={(ev) => setDemoCode(ev.target.value.replace(/\\D/g, '').slice(0, 6))} placeholder="000000" className="field text-center tracking-[0.3em] font-display font-bold text-lg" />
+                  <div className="flex gap-2">
+                    <button type="button" disabled={busy} onClick={() => { setDemoStep('credentials'); setDemoCode(''); setDemoChallengeId(''); setErrorMsg(''); }} className="btn-ghost">Back</button>
+                    <button type="submit" disabled={busy} aria-busy={loadingAction === 'demo-verify'} data-sound-handled="true" className="btn-primary flex-1">
+                      {loadingAction === 'demo-verify' ? 'Verifying…' : 'Verify & Sign In'}
+                    </button>
+                  </div>
+                </form>
+              )}
+              <p className="text-[11px] leading-relaxed text-[var(--muted)]">Demo access is restricted and does not grant administrator privileges.</p>
+            </section>
+
             {passkeyAvailable && (
               <div className="space-y-2.5">
                 {providers?.initialized !== false && (
