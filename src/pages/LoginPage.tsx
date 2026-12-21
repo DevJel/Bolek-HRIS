@@ -340,11 +340,6 @@ export function LoginPage({ sound, onAuthenticated, onNotice }: LoginPageProps) 
 
   async function handleDemoRequestCode(ev: FormEvent<HTMLFormElement>) {
     ev.preventDefault();
-    if (!turnstileToken) {
-      setErrorMsg('Complete the security check before requesting a demo code.');
-      playRejectSound(sound);
-      return;
-    }
     setErrorMsg('');
     setLoadingAction('demo-send');
     try {
@@ -353,7 +348,6 @@ export function LoginPage({ sound, onAuthenticated, onNotice }: LoginPageProps) 
         organization: demoOrganization.trim(),
         destinationEmail: demoDestinationEmail.trim().toLowerCase(),
         password: demoPassword,
-        turnstileToken,
       });
       setDemoChallengeId(result.challengeId);
       setDemoStep('code');
@@ -371,7 +365,7 @@ export function LoginPage({ sound, onAuthenticated, onNotice }: LoginPageProps) 
 
   async function handleDemoVerifyCode(ev: FormEvent<HTMLFormElement>) {
     ev.preventDefault();
-    if (!/^\\d{6}$/.test(demoCode)) {
+    if (!/^\d{6}$/.test(demoCode)) {
       setErrorMsg('Enter the six-digit demo verification code.');
       playRejectSound(sound);
       return;
@@ -552,7 +546,6 @@ export function LoginPage({ sound, onAuthenticated, onNotice }: LoginPageProps) 
                   <label className="block text-xs font-semibold text-[var(--muted)]">Demo password
                     <input type="password" required autoComplete="current-password" value={demoPassword} onChange={(ev) => setDemoPassword(ev.target.value)} placeholder="Enter demo password" className="field mt-1.5" />
                   </label>
-                  <div ref={turnstileRef} className="flex justify-center py-1" />
                   <button type="submit" disabled={busy} aria-busy={loadingAction === 'demo-send'} data-sound-handled="true" className="btn-primary w-full">
                     {loadingAction === 'demo-send' ? 'Sending verification code…' : 'Continue with Demo Account'}
                   </button>
@@ -560,7 +553,7 @@ export function LoginPage({ sound, onAuthenticated, onNotice }: LoginPageProps) 
               ) : (
                 <form onSubmit={handleDemoVerifyCode} noValidate className="space-y-3">
                   <p className="text-xs text-[var(--muted)]">Enter the six-digit code sent to <strong>{demoDestinationEmail}</strong>.</p>
-                  <input type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={demoCode} onChange={(ev) => setDemoCode(ev.target.value.replace(/\\D/g, '').slice(0, 6))} placeholder="000000" className="field text-center tracking-[0.3em] font-display font-bold text-lg" />
+                  <input type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={demoCode} onChange={(ev) => setDemoCode(ev.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="000000" className="field text-center tracking-[0.3em] font-display font-bold text-lg" />
                   <div className="flex gap-2">
                     <button type="button" disabled={busy} onClick={() => { setDemoStep('credentials'); setDemoCode(''); setDemoChallengeId(''); setErrorMsg(''); }} className="btn-ghost">Back</button>
                     <button type="submit" disabled={busy} aria-busy={loadingAction === 'demo-verify'} data-sound-handled="true" className="btn-primary flex-1">
