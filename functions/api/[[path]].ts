@@ -50,6 +50,9 @@ async function hmac(keyText: string, value: string): Promise<Uint8Array> {
 async function sha256(value: string): Promise<string> {
   return b64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))));
 }
+async function sha256Hex(value: string): Promise<string> {
+  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))), b => b.toString(16).padStart(2, '0')).join('');
+}
 function initials(name: string): string {
   return name.trim().split(/\s+/).slice(0, 2).map(x => x[0] || '').join('').toUpperCase() || 'BH';
 }
@@ -109,7 +112,7 @@ async function sendSesEmail(env: Env, to: string, subject: string, textBody: str
   const now = new Date();
   const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, '');
   const dateStamp = amzDate.slice(0, 8);
-  const payloadHash = await sha256(body);
+  const payloadHash = await sha256Hex(body);
   const canonicalHeaders = `host:${host}\nx-amz-content-sha256:${payloadHash}\nx-amz-date:${amzDate}\n`;
   const signedHeaders = 'host;x-amz-content-sha256;x-amz-date';
   const canonicalRequest = `POST\n/v2/email/outbound-emails\n\n${canonicalHeaders}\n${signedHeaders}\n${payloadHash}`;
@@ -183,7 +186,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     const name = typeof body.name === 'string' ? body.name.trim().slice(0, 120) : '';
     const organization = typeof body.organization === 'string' ? body.organization.trim().slice(0, 120) : '';
     const destinationEmail = typeof body.destinationEmail === 'string' ? body.destinationEmail.trim().toLowerCase() : '';
-    if (accountEmail !== ACCOUNT || !env.DEMO_PASSWORD || password.length > 256 || !name || !organization ||
+    if (accountEmail !== ACCOUNT || !env.DEMO_PASSWORD || !env.SESSION_SECRET || password.length > 256 || !name || !organization ||
         !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(destinationEmail)) {
       return json({ error: 'Check your demo credentials and complete all required fields.' }, 400);
     }
@@ -228,8 +231,8 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     await env.HRIS_DB.prepare('DELETE FROM auth_challenges WHERE token = ?').bind(key).run();
     const user: DemoUser = { id: `demo-${(await sha256(pending.destinationEmail)).slice(0, 12)}`, name: pending.name, email: ACCOUNT, initials: initials(pending.name), role: 'Demo User', location: pending.organization, provider: 'email-otp', isAdmin: false, authenticatedAt: new Date().toISOString() };
     const token = await sessionToken(user, env.SESSION_SECRET || '');
-    await env.HRIS_DB.prepare('INSERT INTO workspace_users (email,name,role,location,provider,is_admin,created_at,last_login_at) VALUES (?,?,?,?,?,0,?,?) ON CONFLICT(email) DO UPDATE SET name=excluded.name,role=excluded.role,location=excluded.location,provider=excluded.provider,last_login_at=excluded.last_login_at')
-      .bind(ACCOUNT, user.name, user.role, user.location, 'email-otp', user.authenticatedAt, user.authenticatedAt).run();
+    // Demo identities intentionally stay out of workspace_users so they can never consume
+    // first-user administrator provisioning or alter production workspace membership.
     await env.HRIS_DB.prepare('INSERT INTO audit_logs (id,actor_email,actor_name,action,entity_type,entity_id,summary,created_at) VALUES (?,?,?,?,?,?,?,?)')
       .bind(crypto.randomUUID(), ACCOUNT, user.name, 'auth.demo_email_otp', 'session', user.id, `Demo account verified using destination ${pending.destinationEmail}`, user.authenticatedAt).run();
     try { await sendLoginNotice(env, pending.destinationEmail, user.name); } catch { /* OTP verification remains successful if the secondary notice fails. */ }
