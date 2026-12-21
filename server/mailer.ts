@@ -55,8 +55,8 @@ export async function dispatchEmail(payload: EmailDispatchPayload): Promise<Emai
     port,
     secure,
     auth: {
-      user: process.env.SES_SMTP_USERNAME || process.env.SMTP_USER!,
-      pass: process.env.SES_SMTP_PASSWORD || process.env.SMTP_PASS!,
+      user: (process.env.SES_SMTP_USERNAME || process.env.SMTP_USER)!,
+      pass: (process.env.SES_SMTP_PASSWORD || process.env.SMTP_PASS)!,
     },
     connectionTimeout: 10000,
     greetingTimeout: 10000,
