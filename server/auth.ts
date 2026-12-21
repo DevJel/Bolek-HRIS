@@ -865,18 +865,26 @@ export function registerAuthRoutes(app: Express): void {
     const configuredPassword = process.env.DEMO_PASSWORD || '';
 
     if (accountEmail !== 'app@demo.jelvan.pro' || !configuredPassword || password.length > 256 ||
-        !password || !name || !organization || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(destinationEmail)) {
+        !password || !name || !organization || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(destinationEmail)) {
       res.status(401).json({ error: 'Check your demo credentials and complete all required fields.' });
       return;
     }
     const suppliedDigest = crypto.createHash('sha256').update(password).digest();
     const expectedDigest = crypto.createHash('sha256').update(configuredPassword).digest();
-    if (!crypto.timingSafeEqual(suppliedDigest, expectedDigest)) {
-      res.status(401).json({ error: 'The demo account credentials are incorrect.' });
+    const loginRateKey = `demo-login-rate:${req.ip || 'unknown'}`;
+    const loginRate = peekAuthChallenge<{ count: number; windowStartedAt: number }>(loginRateKey, 'demo-login-rate');
+    const nowForRate = Date.now();
+    if (loginRate && nowForRate - loginRate.windowStartedAt < 15 * 60 * 1000 && loginRate.count >= 8) {
+      res.status(429).json({ error: 'Too many demo login attempts. Try again later.' });
       return;
     }
-    if (!(await verifyTurnstileToken(turnstileToken, req.ip))) {
-      res.status(403).json({ error: 'Security verification failed. Please try again.' });
+    const nextLoginRate = loginRate && nowForRate - loginRate.windowStartedAt < 15 * 60 * 1000
+      ? { count: loginRate.count + 1, windowStartedAt: loginRate.windowStartedAt }
+      : { count: 1, windowStartedAt: nowForRate };
+    saveAuthChallenge(loginRateKey, 'demo-login-rate', nextLoginRate, nextLoginRate.windowStartedAt + 15 * 60 * 1000);
+
+    if (!crypto.timingSafeEqual(suppliedDigest, expectedDigest)) {
+      res.status(401).json({ error: 'The demo account credentials are incorrect.' });
       return;
     }
 
@@ -918,7 +926,7 @@ export function registerAuthRoutes(app: Express): void {
   app.post('/api/auth/demo/verify-code', (req, res) => {
     const challengeId = typeof req.body?.challengeId === 'string' ? req.body.challengeId : '';
     const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
-    if (!/^[0-9a-f-]{36}$/i.test(challengeId) || !/^\\d{6}$/.test(code)) {
+    if (!/^[0-9a-f-]{36}$/i.test(challengeId) || !/^\d{6}$/.test(code)) {
       res.status(400).json({ error: 'Enter the six-digit code from your email.' });
       return;
     }
