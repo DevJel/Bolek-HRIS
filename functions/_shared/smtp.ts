@@ -82,7 +82,8 @@ export async function sendSmtpEmail(env: {
 }, to:string, subject:string, text:string, html:string): Promise<void> {
   const host=(env.SES_SMTP_HOST||'').trim(), port=Number.parseInt((env.SES_SMTP_PORT||'587').trim(),10);
   const username=(env.SES_SMTP_USERNAME||'').trim(), password=env.SES_SMTP_PASSWORD||'';
-  const from=(env.EMAIL_FROM||'hello@work.jelvan.pro').trim();
+  const rawFrom=(env.EMAIL_FROM||'hello@work.jelvan.pro').trim();
+  const from=(rawFrom.match(/<([^<>]+)>/)?.[1]||rawFrom).trim();
   if(!host||!username||!password||!from) throw new Error('SMTP_NOT_CONFIGURED');
   if(![465,587,2465,2587].includes(port)) throw new Error('SMTP_PORT_UNSUPPORTED');
   if(!/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]{2,}$/.test(from)) throw new Error('SMTP_SENDER_INVALID');
