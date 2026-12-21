@@ -45,6 +45,16 @@ interface PendingOtp {
   expiresAt: number;
 }
 
+interface PendingDemoOtp {
+  hash: string;
+  accountEmail: string;
+  destinationEmail: string;
+  name: string;
+  organization: string;
+  attempts: number;
+  expiresAt: number;
+}
+
 interface PendingCloudflareOidc {
   codeVerifier: string;
   issuedAt: number;
@@ -842,6 +852,132 @@ export function registerAuthRoutes(app: Express): void {
     res.status(503).json({
       error: 'Single sign-on is not configured on this server.',
     });
+  });
+
+  // Demo-only password + destination-bound OTP. This never changes production administrator authentication.
+  app.post('/api/auth/demo/request-code', async (req, res) => {
+    const accountEmail = typeof req.body?.accountEmail === 'string' ? req.body.accountEmail.trim().toLowerCase() : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim().slice(0, 120) : '';
+    const organization = typeof req.body?.organization === 'string' ? req.body.organization.trim().slice(0, 120) : '';
+    const destinationEmail = typeof req.body?.destinationEmail === 'string' ? req.body.destinationEmail.trim().toLowerCase() : '';
+    const configuredPassword = process.env.DEMO_PASSWORD || '';
+
+    if (accountEmail !== 'app@demo.jelvan.pro' || !configuredPassword || password.length > 256 ||
+        !password || !name || !organization || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(destinationEmail)) {
+      res.status(401).json({ error: 'Check your demo credentials and complete all required fields.' });
+      return;
+    }
+    const suppliedDigest = crypto.createHash('sha256').update(password).digest();
+    const expectedDigest = crypto.createHash('sha256').update(configuredPassword).digest();
+    const loginRateKey = `demo-login-rate:${req.ip || 'unknown'}`;
+    const loginRate = peekAuthChallenge<{ count: number; windowStartedAt: number }>(loginRateKey, 'demo-login-rate');
+    const nowForRate = Date.now();
+    if (loginRate && nowForRate - loginRate.windowStartedAt < 15 * 60 * 1000 && loginRate.count >= 8) {
+      res.status(429).json({ error: 'Too many demo login attempts. Try again later.' });
+      return;
+    }
+    const nextLoginRate = loginRate && nowForRate - loginRate.windowStartedAt < 15 * 60 * 1000
+      ? { count: loginRate.count + 1, windowStartedAt: loginRate.windowStartedAt }
+      : { count: 1, windowStartedAt: nowForRate };
+    saveAuthChallenge(loginRateKey, 'demo-login-rate', nextLoginRate, nextLoginRate.windowStartedAt + 15 * 60 * 1000);
+
+    if (!crypto.timingSafeEqual(suppliedDigest, expectedDigest)) {
+      res.status(401).json({ error: 'The demo account credentials are incorrect.' });
+      return;
+    }
+
+    const rateKey = `demo-rate:${destinationEmail}`;
+    const rate = peekAuthChallenge<{ count: number; windowStartedAt: number }>(rateKey, 'demo-otp-rate');
+    const now = Date.now();
+    if (rate && now - rate.windowStartedAt < 10 * 60 * 1000 && rate.count >= 3) {
+      res.status(429).json({ error: 'Too many demo code requests. Try again in a few minutes.' });
+      return;
+    }
+    const nextRate = rate && now - rate.windowStartedAt < 10 * 60 * 1000
+      ? { count: rate.count + 1, windowStartedAt: rate.windowStartedAt }
+      : { count: 1, windowStartedAt: now };
+    saveAuthChallenge(rateKey, 'demo-otp-rate', nextRate, nextRate.windowStartedAt + 10 * 60 * 1000);
+
+    const code = String(crypto.randomInt(100000, 1000000));
+    const challengeId = crypto.randomUUID();
+    const expiresAt = now + OTP_TTL_MS;
+    const hash = crypto.createHmac('sha256', getSessionSecret())
+      .update(`${challengeId}:${destinationEmail}:${code}`).digest('hex');
+    saveAuthChallenge(`demo-otp:${challengeId}`, 'demo-account-otp', {
+      hash, accountEmail, destinationEmail, name, organization, attempts: 0, expiresAt,
+    } satisfies PendingDemoOtp, expiresAt);
+
+    try {
+      const mail = buildOtpEmail(code, destinationEmail);
+      await dispatchEmail({ to: destinationEmail, ...mail });
+      res.json({ sent: true, challengeId, expiresInSeconds: OTP_TTL_MS / 1000 });
+    } catch (err) {
+      consumeAuthChallenge(`demo-otp:${challengeId}`, 'demo-account-otp');
+      if (err instanceof MailNotConfiguredError) {
+        res.status(503).json({ error: 'Email delivery is not configured for demo sign-in.' });
+        return;
+      }
+      res.status(502).json({ error: 'Unable to send the demo verification code. Please try again.' });
+    }
+  });
+
+  app.post('/api/auth/demo/verify-code', (req, res) => {
+    const challengeId = typeof req.body?.challengeId === 'string' ? req.body.challengeId : '';
+    const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
+    if (!/^[0-9a-f-]{36}$/i.test(challengeId) || !/^\d{6}$/.test(code)) {
+      res.status(400).json({ error: 'Enter the six-digit code from your email.' });
+      return;
+    }
+    const key = `demo-otp:${challengeId}`;
+    const pending = peekAuthChallenge<PendingDemoOtp>(key, 'demo-account-otp');
+    if (!pending || pending.accountEmail !== 'app@demo.jelvan.pro' || Date.now() > pending.expiresAt) {
+      consumeAuthChallenge(key, 'demo-account-otp');
+      res.status(401).json({ error: 'The demo verification code expired. Request a new one.' });
+      return;
+    }
+    if (pending.attempts >= MAX_OTP_ATTEMPTS) {
+      consumeAuthChallenge(key, 'demo-account-otp');
+      res.status(429).json({ error: 'Too many incorrect codes. Request a new verification code.' });
+      return;
+    }
+    const candidate = crypto.createHmac('sha256', getSessionSecret())
+      .update(`${challengeId}:${pending.destinationEmail}:${code}`).digest('hex');
+    if (candidate.length !== pending.hash.length ||
+        !crypto.timingSafeEqual(Buffer.from(candidate), Buffer.from(pending.hash))) {
+      saveAuthChallenge(key, 'demo-account-otp', { ...pending, attempts: pending.attempts + 1 }, pending.expiresAt);
+      res.status(401).json({ error: 'That verification code is incorrect.' });
+      return;
+    }
+
+    consumeAuthChallenge(key, 'demo-account-otp');
+    const user: SessionUser = {
+      id: `demo-${crypto.createHash('sha1').update(pending.destinationEmail).digest('hex').slice(0, 10)}`,
+      name: pending.name,
+      email: 'app@demo.jelvan.pro',
+      initials: computeInitials(pending.name),
+      role: 'Demo User',
+      location: pending.organization,
+      provider: 'email-otp',
+      isAdmin: false,
+      authenticatedAt: new Date().toISOString(),
+    };
+    setSessionCookie(res, user);
+    addAuditLog({
+      actorEmail: user.email,
+      actorName: user.name,
+      action: 'auth.demo_email_otp',
+      entityType: 'session',
+      entityId: user.id,
+      summary: `Demo account verified using destination ${pending.destinationEmail}`,
+    });
+    const loginMail = buildLoginConfirmationEmail({
+      recipientName: user.name,
+      email: user.email,
+      methodLabel: 'Demo Email OTP',
+    });
+    void dispatchEmail({ to: pending.destinationEmail, ...loginMail }).catch(() => {});
+    res.json({ user });
   });
 
   // 4. Work Email 6-digit OTP via real SMTP / AWS SES

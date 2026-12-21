@@ -150,6 +150,34 @@ export async function loginWithCloudflare(payload?: {
   return data.user;
 }
 
+export async function requestDemoOtp(payload: {
+  name: string;
+  organization: string;
+  destinationEmail: string;
+  password: string;
+  turnstileToken?: string;
+}): Promise<{ sent: boolean; challengeId: string; expiresInSeconds: number }> {
+  const res = await fetch('/api/auth/demo/request-code', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify({ ...payload, accountEmail: 'app@demo.jelvan.pro' }),
+  });
+  return parseJsonSafe<{ sent: boolean; challengeId: string; expiresInSeconds: number }>(res);
+}
+
+export async function verifyDemoOtp(challengeId: string, code: string): Promise<SessionUser> {
+  const res = await fetch('/api/auth/demo/verify-code', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify({ challengeId, code }),
+  });
+  const data = await parseJsonSafe<{ user?: SessionUser }>(res);
+  if (!data.user) throw new Error('Unable to verify demo sign-in.');
+  return data.user;
+}
+
 export async function requestEmailOtp(
   email: string,
   turnstileToken?: string,
